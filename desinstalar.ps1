@@ -14,7 +14,7 @@ function EhInstalacao($base, $script) {
 }
 # Apaga só o que a Estante pôs na pasta dela; a pasta em si sai se ficar vazia.
 function ApagarPrograma($base) {
-  foreach ($nome in @('app', 'python', 'app-anterior', 'python-anterior', 'nova', 'instalando', 'atualizar.ps1', 'atualizacao.log')) {
+  foreach ($nome in @('app', 'python', 'app-anterior', 'python-anterior', 'nova', 'instalando', 'atualizar.ps1', 'atualizar.comecou', 'atualizacao.log')) {
     $alvo = Join-Path $base $nome
     if (Test-Path -LiteralPath $alvo) { Remove-Item -LiteralPath $alvo -Recurse -Force -ErrorAction SilentlyContinue }
   }

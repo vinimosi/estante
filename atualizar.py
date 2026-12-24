@@ -120,6 +120,10 @@ param([int]$Pid_, [string]$Base, [switch]$SemAbrir)
 $ErrorActionPreference = 'Stop'
 $log = Join-Path $Base 'atualizacao.log'
 function Anota($t) { Add-Content -Path $log -Value ((Get-Date -Format 'dd/MM/yyyy HH:mm:ss') + '  ' + $t) -Encoding UTF8 }
+function Insiste($fazer) {  # um antivírus pode segurar uma pasta por alguns segundos
+  for ($n = 1; ; $n++) { try { & $fazer; return } catch { if ($n -ge 20) { throw }; Start-Sleep -Milliseconds 500 } }
+}
+Set-Content -Path (Join-Path $Base 'atualizar.comecou') -Value $PID  # a Estante só fecha depois de ver este arquivo
 try {
   for ($i = 0; $i -lt 120 -and (Get-Process -Id $Pid_ -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
   Start-Sleep -Seconds 1
@@ -129,14 +133,14 @@ try {
     if (-not (Test-Path $de)) { continue }
     $atual = Join-Path $Base $parte
     $velha = Join-Path $Base ($parte + '-anterior')
-    if (Test-Path $velha) { Remove-Item $velha -Recurse -Force }
-    if (Test-Path $atual) { Rename-Item $atual ($parte + '-anterior') }
-    Move-Item $de $atual
+    if (Test-Path $velha) { Insiste { Remove-Item $velha -Recurse -Force } }
+    if (Test-Path $atual) { Insiste { Rename-Item $atual ($parte + '-anterior') } }
+    Insiste { Move-Item $de $atual }
   }
   Remove-Item $nova -Recurse -Force -ErrorAction SilentlyContinue
   $v = Join-Path $Base 'app\VERSAO.txt'
   $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Estante'
-  if ((Test-Path $v) -and (Test-Path $reg)) { Set-ItemProperty $reg DisplayVersion ((Get-Content $v -Raw).Trim()) }
+  if ((Test-Path $v) -and (Test-Path $reg) -and (Get-ItemProperty $reg).InstallLocation -eq $Base) { Set-ItemProperty $reg DisplayVersion ((Get-Content $v -Raw).Trim()) }
   Anota 'Estante atualizada.'
 } catch {
   Anota ('Não deu para atualizar: ' + $_)
@@ -146,6 +150,7 @@ try {
     if (-not (Test-Path $atual) -and (Test-Path $velha)) { Rename-Item $velha $parte }
   }
 }
+Remove-Item (Join-Path $Base 'atualizar.comecou') -ErrorAction SilentlyContinue
 if (-not $SemAbrir) {
   Start-Process -FilePath (Join-Path $Base 'python\pythonw.exe') -ArgumentList ('"' + (Join-Path $Base 'app\Estante.pyw') + '"') -WorkingDirectory (Join-Path $Base 'app')
 }
@@ -184,12 +189,26 @@ def preparar(nova, progresso=None):
 
 
 def _abrir_troca(sem_abrir=False):
-    script = INSTALACAO / "atualizar.ps1"
+    """Abre o script que troca o programa e só volta quando ele começou de verdade."""
+    script, comecou = INSTALACAO / "atualizar.ps1", INSTALACAO / "atualizar.comecou"
+    comecou.unlink(missing_ok=True)
     script.write_text(TROCAR, encoding="utf-8-sig")  # com BOM: o PowerShell do Windows lê os acentos certo
     args = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", str(script),
             "-Pid_", str(os.getpid()), "-Base", str(INSTALACAO)] + (["-SemAbrir"] if sem_abrir else [])
-    flags = 0x00000008 | 0x00000200 | 0x08000000 if os.name == "nt" else 0  # separado da Estante e sem janela
-    subprocess.Popen(args, creationflags=flags, close_fds=True)
+    # sem janela, num grupo só dele: continua vivo quando a Estante fecha. Nunca com DETACHED_PROCESS (0x8): sem nenhum
+    # console, o PowerShell sai na hora sem rodar o script e sem dar erro (até a 2.2.1 a atualização morria aqui).
+    # A pasta de trabalho não pode ser a "app", que o script precisa renomear.
+    flags = 0x00000200 | 0x08000000 if os.name == "nt" else 0
+    p = subprocess.Popen(args, creationflags=flags, close_fds=True, cwd=str(INSTALACAO), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    fim = time.time() + 30
+    while time.time() < fim and not comecou.exists():
+        if p.poll() is not None and not comecou.exists():
+            break
+        time.sleep(0.1)
+    if not comecou.exists():
+        p.kill()
+        raise RuntimeError("o Windows não deixou abrir a troca; baixe o Instalar-Estante.exe na página da Estante no GitHub")
 
 
 def _esperar_jogos():

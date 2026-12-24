@@ -122,6 +122,7 @@ print("Esperar o jogo fechar")
 abertos, trocou, saiu = {"n": 2}, [], []
 atu.CTX["jogos_abertos"] = lambda: (abertos.update(n=abertos["n"] - 1) or abertos["n"] >= 0)
 atu.CTX["sair"] = lambda: saiu.append(True)
+abrir_troca = atu._abrir_troca
 atu._abrir_troca = lambda sem_abrir=False: trocou.append(True)
 espera = atu.time.sleep
 atu.time.sleep = lambda s: espera(min(s, 0.05))
@@ -136,17 +137,42 @@ check(abertos["n"] < 0 and trocou and saiu, "esperou os jogos fecharem, preparou
 check(not atu.situacao()["baixando"] and not atu.situacao()["erro"], "sem erro")
 
 print("A troca de verdade (script do PowerShell, numa pasta de mentira)")
-morto = subprocess.Popen([sys.executable, "-c", "pass"])
-morto.wait()
-script = inst / "atualizar.ps1"
-script.write_text(atu.TROCAR, encoding="utf-8-sig")
-subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Pid_", str(morto.pid),
-                "-Base", str(inst), "-SemAbrir"], check=True, timeout=60, creationflags=0x08000000 if os.name == "nt" else 0)
+# outro Python faz o papel da Estante instalada: sem console (pythonw), com a pasta "app" como pasta de trabalho,
+# chama a troca do mesmo jeito que ela e fecha
+def versao_no_registro():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Estante") as k:
+            return winreg.QueryValueEx(k, "DisplayVersion")[0]
+    except OSError:
+        return None
+
+
+registro = versao_no_registro()
+estante = ("import os, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import atualizar as a; "
+           "a.INSTALACAO = Path(sys.argv[2]); a._abrir_troca(sem_abrir=True); os._exit(0)")
+pythonw = Path(sys.executable).with_name("pythonw.exe")
+r = subprocess.run([str(pythonw if pythonw.exists() else sys.executable), "-c", estante, _PROJ, str(inst)], cwd=inst / "app", timeout=60)
+check(r.returncode == 0, "a Estante só fecha depois de ver que a troca começou")
+fim = time.time() + 40
+while time.time() < fim and (inst / "atualizar.comecou").exists():
+    time.sleep(0.1)
 check((inst / "app" / "Estante.pyw").read_text() == "# nova\n" and (inst / "python" / "pythonw.exe").read_text() == "exe novo",
       "o programa e o Python foram trocados pela versão nova")
 check((inst / "app-anterior" / "Estante.pyw").read_text() == "# velha\n" and (inst / "python-anterior").exists(),
       "a versão anterior fica guardada")
 check(not (inst / "nova").exists() and "Estante atualizada." in (inst / "atualizacao.log").read_text("utf-8"), "e a pasta temporária some")
+
+check(versao_no_registro() == registro, "e a troca de outra pasta não mexe no registro da Estante deste computador")
+Popen = subprocess.Popen
+atu.subprocess.Popen = lambda args, **k: Popen([sys.executable, "-c", "pass"], **k)  # o PowerShell que sai sem fazer nada
+try:
+    abrir_troca()
+    parou = False
+except RuntimeError as e:
+    parou = "Instalar-Estante.exe" in str(e)
+atu.subprocess.Popen = Popen
+check(parou, "se a troca não começar, a Estante continua aberta e explica o que fazer")
 
 print("Tela")
 atu.INSTALACAO, atu.BASE = Path(_PROJ).parent, Path(_PROJ)
