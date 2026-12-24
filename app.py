@@ -29,7 +29,8 @@ except ImportError:  # o app funciona sem, só fica menos esperto pra contar tem
 PORTA = 8765
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
-from caminhos import VERSAO, apagar_arquivo, gravar_json, ler_json, navegador_app, pasta_dados  # noqa: E402
+from caminhos import VERSAO, DadosEstragados, apagar_arquivo, gravar_json, ler_json, navegador_app, pasta_dados  # noqa: E402
+import instancia  # noqa: E402
 import lojas  # noqa: E402
 import leitura  # noqa: E402
 import wand  # noqa: E402
@@ -52,16 +53,42 @@ AO_SAIR = []  # o Estante.pyw põe aqui como fechar o programa (a atualização 
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="/static")
 
 
+# tudo o que a extensão da Estante usa. Uma extensão qualquer do navegador não alcança o resto (abrir jogos, apagar...)
+ROTAS_DA_EXTENSAO = {
+    "GET": {"/api/leitura/sites", "/api/leitura/para-verificar", "/api/leitura/minhas", "/api/leitura/posicao",
+            "/api/leitura/para-buscar"},
+    "POST": {"/api/ping", "/api/leitura/progresso", "/api/leitura/lista-site", "/api/leitura/busca-site"},
+}
+
+
 @app.before_request
 def _so_deste_computador():
-    """Só a janela da Estante e a extensão dela podem mudar alguma coisa.
-    Assim, nenhum site aberto no navegador consegue mandar ordens para a Estante."""
-    if request.method in ("POST", "PATCH", "PUT", "DELETE"):
-        origem = request.headers.get("Origin")
-        local = request.host.split(":")[0] in ("127.0.0.1", "localhost")
-        if origem and not (local and origem == "http://" + request.host) \
-                and not origem.startswith(("chrome-extension://", "extension://")):
+    """Só a janela da Estante pode usar a Estante, e a extensão só o que é dela.
+    Assim, nenhum site nem outra extensão do navegador consegue mandar ordens para a Estante ou ler os dados dela."""
+    # um site pode apontar o endereço dele para este computador (e aí o navegador deixaria ele ler tudo): só vale
+    # pedido feito para o endereço da própria Estante
+    if request.host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
+        abort(403)
+    origem = request.headers.get("Origin")
+    if not origem or origem == "http://" + request.host:
+        return
+    if origem.startswith(("chrome-extension://", "extension://")):
+        if request.method != "OPTIONS" and request.path not in ROTAS_DA_EXTENSAO.get(request.method, ()):
             abort(403)
+    elif request.method not in ("GET", "HEAD", "OPTIONS"):
+        abort(403)
+
+
+@app.errorhandler(DadosEstragados)
+def _dados_estragados(e):
+    """Um arquivo de dados não abre: a tela mostra o aviso e as saídas (voltar uma cópia ou começar do zero)."""
+    return jsonify({"error": str(e), "estragado": e.arquivo}), 409
+
+
+@app.get("/api/quem")
+def api_quem():
+    """Para outra Estante que está abrindo saber que quem usa a porta é a Estante, e com os dados de quem."""
+    return jsonify({"programa": "estante", "versao": VERSAO, "dados": instancia.marca_dos_dados(DATA)})
 
 
 # ---------------------------------------------------------------- armazenamento
@@ -86,9 +113,7 @@ def _completar_jogo(g):
 
 
 def get_lib():
-    lib = _load(LIB, None)
-    if not isinstance(lib, dict):
-        lib = {"games": []}
+    lib = _load(LIB, {})
     lib.setdefault("games", [])
     lib.setdefault("guardados", [])  # jogos de loja desinstalados: voltam com tudo se você instalar de novo
     if lib.get("versao", 1) < VERSAO_DADOS:
@@ -174,6 +199,7 @@ def new_game(name, exe, args=""):
         "abrir": "",          # link do launcher (steam://, com.epicgames.launcher://, uplay://...)
         "outras_fontes": [],  # quando você junta o mesmo jogo de lojas diferentes
         "pelo_wand": False,   # o Jogar abre pelo Wand (com o trainer), quando o jogo tem trainer lá
+        "fora_desde": None,   # desde quando o arquivo do jogo não está mais no lugar (ele continua na estante)
         "situacao": "",       # a sua: quero, jogando, zerei, larguei ("" = nenhuma)
         "nota": "",           # o que você quiser anotar sobre o jogo
     }
@@ -1176,6 +1202,10 @@ def vigiar_pastas(intervalo=300):
     def loop():
         while True:
             try:
+                recuperar_sessoes()  # antes de tudo: o tempo de uma sessão que ficou no meio
+            except Exception as e:
+                print("[tempo]", e)
+            try:
                 sync_lojas()
             except Exception as e:
                 print("[lojas]", e)
@@ -1312,8 +1342,6 @@ def _aplicar_loja(loja, entradas, cfg):
             else:
                 usar_fonte(g, ficam[0])
                 g["outras_fontes"] = ficam[1:]
-        if len(lib["guardados"]) > 500:
-            lib["guardados"] = sorted(lib["guardados"], key=lambda x: x.get("guardado_em") or 0)[-500:]
         if mudou:
             save_lib(lib)
         eventos["added"] += novos
@@ -1402,8 +1430,8 @@ def _completar_loja(gid, e):
                     if u == vertical_steam:
                         _marcar_jogo(gid, capa_de="steam")
                     return
-            except Exception as e:
-                print(f"[capas] não consegui baixar a capa {u}: {e}")
+            except Exception as ex:  # "e" é a entrada da loja, usada logo abaixo
+                print(f"[capas] não consegui baixar a capa {u}: {ex}")
                 continue
     if get_cfg().get("sgdb_key") and auto_cover(gid):
         return
@@ -1438,7 +1466,8 @@ def repetidos(jogos, cfg):
 
 # ---------------------------------------------------------------- abrir jogo e contar tempo
 
-def _procs_in_folder(folder):
+def _procs_in_folder(folder, ate=None):
+    """Tem algum programa rodando desta pasta? Com ate, só conta o que já estava aberto naquela hora."""
     if not psutil:
         return False
     folder = norm_path(folder) + os.sep
@@ -1446,11 +1475,85 @@ def _procs_in_folder(folder):
     for p in psutil.process_iter(["pid", "exe"]):
         try:
             exe = p.info.get("exe")
-            if exe and p.info["pid"] != me and norm_path(exe).startswith(folder):
+            if exe and p.info["pid"] != me and norm_path(exe).startswith(folder) \
+                    and (ate is None or p.create_time() <= ate):
                 return True
         except Exception:
             continue
     return False
+
+
+# O tempo da sessão em andamento fica anotado neste arquivo enquanto o jogo está aberto. Se a Estante fechar ou o
+# computador desligar no meio, o tempo entra na biblioteca quando ela abrir de novo.
+ABERTAS = DATA / copias.SESSOES_ABERTAS
+MARCAR_A_CADA = 60  # segundos: o máximo de tempo jogado que se perde num desligamento
+_ativas = {}        # "jogo:começo" -> a sessão que está sendo acompanhada agora
+
+
+def _gravar_abertas(mudar):
+    with lock:
+        ab = _load(ABERTAS, {})
+        ab = ab if isinstance(ab, dict) else {}
+        mudar(ab)
+        _save(ABERTAS, ab)
+
+
+def _marcar_sessao(gid, inicio, pasta, fim=None):
+    """Anota até que hora a sessão já foi. fim = ela terminou, mas ainda não entrou na biblioteca."""
+    k = f"{gid}:{int(inicio)}"
+    e = {"id": gid, "inicio": inicio, "ate": fim or time.time(), "pasta": str(pasta or ""), "fim": bool(fim)}
+    try:
+        with lock:
+            if fim:
+                _ativas.pop(k, None)
+            else:
+                _ativas[k] = e
+            _gravar_abertas(lambda ab: ab.update({k: e}))
+    except Exception as ex:
+        print("[tempo] não consegui anotar a sessão em andamento:", ex)
+
+
+def anotar_abertas():
+    """A Estante vai fechar: anota até agora as sessões em andamento."""
+    with lock:
+        for e in list(_ativas.values()):
+            _marcar_sessao(e["id"], e["inicio"], e["pasta"])
+
+
+def _somar_sessao(g, inicio, fim):
+    """Põe uma sessão no jogo. A mesma sessão nunca conta duas vezes."""
+    if fim - inicio >= 30 and any(s[0] == int(inicio) for s in g.get("sessoes") or []):
+        return
+    g["playtime"] = int(g.get("playtime", 0) + max(0, fim - inicio))
+    g["last_played"] = max(g.get("last_played") or 0, fim)
+    if fim - inicio >= 30:  # abrir e fechar na hora não conta como uma vez jogada
+        g.setdefault("sessoes", []).append([int(inicio), int(fim - inicio)])
+
+
+def recuperar_sessoes():
+    """As sessões que ficaram no meio (a Estante fechou, o computador desligou) entram na biblioteca.
+    Se o jogo continua aberto desde então, a Estante volta a acompanhar a mesma sessão."""
+    voltar = []
+    with lock:
+        ab = _load(ABERTAS, {})
+        pendentes = {k: e for k, e in ab.items() if k not in _ativas} if isinstance(ab, dict) else {}
+        if not pendentes:
+            return
+        lib = get_lib()
+        for k, e in pendentes.items():
+            gid, inicio, ate = e["id"], e["inicio"], e["ate"]
+            g = find_game(lib, gid) or next((x for x in lib["guardados"] if x["id"] == gid), None)
+            if g and not e.get("fim") and gid not in running and e.get("pasta") and _procs_in_folder(e["pasta"], ate):
+                running[gid] = inicio
+                _ativas[k] = e
+                voltar.append(e)
+            elif g:
+                _somar_sessao(g, inicio, ate)
+                print(f"[tempo] {g['name']}: {int((ate - inicio) / 60)} min recuperados de uma sessão interrompida")
+        save_lib(lib)
+        _gravar_abertas(lambda x: [x.pop(k, None) for k in pendentes if k not in _ativas])
+    for e in voltar:
+        threading.Thread(target=_track, args=(e["id"], None, e["pasta"], 10), daemon=True).start()
 
 
 def _track(gid, proc, folder, espera=45, so_se_visto=False):
@@ -1458,14 +1561,28 @@ def _track(gid, proc, folder, espera=45, so_se_visto=False):
     em que o jogo aparece rodando da pasta dele (o tempo da loja abrindo ou atualizando não entra)."""
     start = running.get(gid, time.time())
     seen = None
+    marcado = 0
+
+    def marcar():
+        nonlocal marcado
+        if (seen or not so_se_visto) and time.time() - marcado >= MARCAR_A_CADA:
+            marcado = time.time()
+            _marcar_sessao(gid, max(start, seen) if so_se_visto else start, folder)
+
     try:
-        if proc is not None:
-            proc.wait()
+        while proc is not None:
+            marcar()
+            try:
+                proc.wait(timeout=MARCAR_A_CADA)
+                break
+            except subprocess.TimeoutExpired:
+                pass
         # Jogos com launcher fecham o primeiro processo rápido e abrem outro.
         # Nesses casos, fica de olho em qualquer programa rodando da pasta do jogo.
         if psutil and folder and (proc is None or time.time() - start < 20):
             deadline = time.time() + espera
             while True:
+                marcar()
                 time.sleep(4)
                 alive = _procs_in_folder(folder)
                 if alive:
@@ -1476,16 +1593,22 @@ def _track(gid, proc, folder, espera=45, so_se_visto=False):
         end = time.time()
         if so_se_visto and seen:
             start = max(start, seen)
-        with lock:
-            lib = get_lib()
-            g = find_game(lib, gid)
-            if g and (seen or not so_se_visto):
-                g["playtime"] = int(g.get("playtime", 0) + (end - start))
-                g["last_played"] = end
-                if end - start >= 30:  # abrir e fechar na hora não conta como uma vez jogada
-                    g.setdefault("sessoes", []).append([int(start), int(end - start)])
-                save_lib(lib)
-            running.pop(gid, None)
+        try:
+            with lock:
+                if seen or not so_se_visto:
+                    lib = get_lib()
+                    g = find_game(lib, gid)
+                    if g:
+                        _somar_sessao(g, start, end)
+                        save_lib(lib)
+                k = f"{gid}:{int(start)}"
+                if _ativas.pop(k, None):
+                    _gravar_abertas(lambda ab: ab.pop(k, None))
+        except Exception as e:  # sem conseguir gravar, o tempo fica anotado e entra mais tarde (recuperar_sessoes)
+            print("[tempo] não consegui gravar o tempo jogado agora:", e)
+            _marcar_sessao(gid, start, folder, fim=end)
+        finally:
+            running.pop(gid, None)  # aconteça o que acontecer, o jogo não fica "aberto" para sempre
 
 
 def _abrir_link(link):
@@ -1586,7 +1709,8 @@ def game_out(g):
         d["missing"] = bool(g.get("pasta_jogo")) and not os.path.isdir(g["pasta_jogo"]) and not _unidade_ausente(g["pasta_jogo"])
     else:
         d["missing"] = not os.path.exists(g.get("exe") or "")
-    d["fontes"] = [{"loja": f["loja"], "nome_loja": nome_loja(f["loja"]), "nome": f.get("nome") or g["name"]} for f in fontes(g)]
+    d["fontes"] = [{"loja": f["loja"], "nome_loja": nome_loja(f["loja"]), "nome": f.get("nome") or g["name"],
+                    "fora": i > 0 and _arquivo_fora(f)} for i, f in enumerate(fontes(g))]
     d["lojas"] = [f["loja"] for f in fontes(g)]
     d["has_update"] = bool(g.get("latest_version") and g.get("version")
                            and _ver(g["latest_version"]) != _ver(g["version"]))
@@ -1644,49 +1768,54 @@ def covers(fname):
     return send_from_directory(COVERS, fname, max_age=31536000)
 
 
-def prune_missing():
-    """Tira da estante os jogos cujo arquivo não existe mais.
-    Se o disco inteiro não estiver conectado (ex.: HD externo), o jogo fica,
-    para não sumir com a biblioteca só porque o HD está desligado."""
-    removed = []
-    if any(not g.get("loja") and g.get("exe") and not os.path.exists(g["exe"]) for g in get_lib()["games"]):
+def _arquivo_fora(f):
+    """O arquivo do jogo não está mais no lugar. Disco desligado (HD externo) não conta: ele volta sozinho."""
+    exe = f.get("exe") or ""
+    return bool(not f.get("loja") and exe and not os.path.exists(exe) and not _unidade_ausente(exe))
+
+
+def conferir_arquivos():
+    """Marca os jogos cujo arquivo não está mais no lugar e devolve os nomes dos que saíram do lugar agora.
+    A Estante nunca tira um jogo sozinha por causa disso: ele fica, com o tempo jogado, a capa e as anotações,
+    até o arquivo voltar, o caminho ser corrigido ou a pessoa decidir tirar."""
+    sairam = []
+    if any(_arquivo_fora(g) and not g.get("fora_desde") for g in get_lib()["games"]):
         try:
             sync_folders()  # talvez seja só uma versão nova numa pasta com outro nome
         except Exception as e:
             print("[pastas]", e)
     with lock:
         lib = get_lib()
-        keep, mudou = [], False
+        mudou = False
         for g in lib["games"]:
-            # arquivo de jogo juntado a outro que sumiu: só essa forma de abrir sai
-            outras = [f for f in g.get("outras_fontes") or [] if f.get("loja") or not f.get("exe")
-                      or os.path.exists(f["exe"]) or _unidade_ausente(f["exe"])]
-            if len(outras) != len(g.get("outras_fontes") or []):
-                g["outras_fontes"] = outras
+            if g["id"] in running:
+                continue
+            if _arquivo_fora(g):
+                outras = list(g.get("outras_fontes") or [])
+                boa = next((f for f in outras if not _arquivo_fora(f)), None)
+                if boa:  # o jogo ainda abre por outro lugar: passa a abrir por lá, e o arquivo antigo fica anotado
+                    antiga = {**fonte_principal(g), "nome": "Arquivo do jogo"}
+                    outras.remove(boa)
+                    usar_fonte(g, boa)
+                    g["outras_fontes"] = outras + [antiga]
+                    g["fora_desde"] = None
+                    mudou = True
+                elif not g.get("fora_desde"):
+                    g["fora_desde"] = time.time()
+                    sairam.append(g["name"])
+                    print(f"[estante] {g['name']}: o arquivo não está mais em {g['exe']}. O jogo continua na estante.")
+                    mudou = True
+            elif g.get("fora_desde"):
+                g["fora_desde"] = None  # voltou para o lugar, ou o caminho foi corrigido
                 mudou = True
-            exe = g.get("exe") or ""
-            # jogos de loja saem pela leitura da loja (sync_lojas), não por aqui
-            if g.get("loja") or not exe or os.path.exists(exe) or g["id"] in running or _unidade_ausente(exe):
-                keep.append(g)
-            elif g["outras_fontes"]:  # o arquivo sumiu, mas o jogo ainda abre por outra loja
-                usar_fonte(g, g["outras_fontes"].pop(0))
-                keep.append(g)
-                mudou = True
-            else:
-                removed.append(g)
-        if removed or mudou:
-            lib["games"] = keep
+        if mudou:
             save_lib(lib)
-    for g in removed:
-        if g.get("cover"):
-            apagar_arquivo(COVERS / g["cover"])
-        print(f"[estante] {g['name']} saiu da estante: o arquivo não está mais em {g['exe']}")
-    return [g["name"] for g in removed]
+    return sairam
 
 
 @app.get("/api/games")
 def api_games():
-    removed = prune_missing()
+    fora = conferir_arquivos()
     with lock:
         ev = {k: v[:] for k, v in eventos.items()}
         for v in eventos.values():
@@ -1694,7 +1823,7 @@ def api_games():
     cfg = get_cfg()
     # jogos de lojas desligadas nas Configurações não aparecem (mas continuam guardados)
     jogos = [g for g in get_lib()["games"] if any(not f["loja"] or loja_ligada(cfg, f["loja"]) for f in fontes(g))]
-    return jsonify({"games": [game_out(g) for g in jogos], "removed": removed, "sairam": ev["sairam"],
+    return jsonify({"games": [game_out(g) for g in jogos], "fora": fora, "sairam": ev["sairam"],
                     "added": ev["added"], "relinked": ev["relinked"], "voltaram": ev["voltaram"],
                     "convertidos": ev["convertidos"], "repetidos": repetidos(jogos, cfg)})
 
@@ -1971,6 +2100,22 @@ def api_page_preview():
         return jsonify({"error": f"Não consegui ler essa página: {e}"}), 400
 
 
+def tipo_da_imagem(raw):
+    """O tipo pelo conteúdo, não pelo que o site diz. SVG fica de fora: ele pode trazer um programa dentro, que
+    rodaria como se fosse da Estante."""
+    if raw[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    if raw[4:8] == b"ftyp" and raw[8:12] in (b"avif", b"avis"):
+        return "image/avif"
+    return ""
+
+
 @app.get("/api/img")
 def api_img():
     """Mostra imagens de sites que bloqueiam abrir a imagem fora da página deles."""
@@ -1980,13 +2125,14 @@ def api_img():
     try:
         req = urllib.request.Request(u, headers=_img_headers(request.args.get("r") or None))
         with urllib.request.urlopen(req, timeout=20) as r:
-            ctype = r.headers.get_content_type() or ""
-            if not ctype.startswith("image/"):
-                abort(415)
             raw = r.read(15_000_000)
     except Exception:
         abort(404)
-    return app.response_class(raw, mimetype=ctype, headers={"Cache-Control": "max-age=3600"})
+    ctype = tipo_da_imagem(raw)
+    if not ctype:
+        abort(415)
+    return app.response_class(raw, mimetype=ctype, headers={
+        "Cache-Control": "max-age=3600", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
 @app.post("/api/games/<gid>/from-page")
@@ -2574,7 +2720,10 @@ def api_boas_vindas():
     return jsonify({"ok": True})
 
 
-_marcar_boas_vindas()
+try:
+    _marcar_boas_vindas()
+except DadosEstragados as e:  # a Estante abre mesmo assim, para a tela poder oferecer o conserto
+    print(f"[dados] {e.arquivo} está estragado: esperando a pessoa escolher o que fazer")
 atualizar.iniciar(app, {"DATA": DATA, "lock": lock, "get_cfg": get_cfg, "save_cfg": save_cfg,
                         "jogos_abertos": lambda: bool(running), "sair": lambda: [f() for f in AO_SAIR] or os._exit(0)})
 copias.iniciar(app, {"DATA": DATA, "lock": lock, "abrir_pasta": lambda p: os.startfile(p) if WINDOWS else None,

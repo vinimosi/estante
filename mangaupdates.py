@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 
 import leitura as L
+from caminhos import TENTATIVAS
 
 API = "https://api.mangaupdates.com/v1"
 # números das listas no MangaUpdates (são os mesmos que o Mihon usa) e a situação equivalente na Estante
@@ -158,10 +159,14 @@ def sair():
             _pedido("POST", "/account/logout")
     except Exception as e:
         print("[mangaupdates] não consegui avisar a saída (o acesso é apagado mesmo assim):", type(e).__name__)
-    try:
-        _arq().unlink()
-    except FileNotFoundError:
-        pass
+    for i in range(TENTATIVAS):  # outro programa (um antivírus, por exemplo) pode estar com o arquivo aberto por um instante
+        try:
+            _arq().unlink(missing_ok=True)
+            break
+        except PermissionError:
+            if i == TENTATIVAS - 1:
+                raise
+            time.sleep(0.05)
     _marcar(usuario="", vencido=False, fora=[], duvidosas=[], faltam_la=0, sem_ligacao=0)
 
 

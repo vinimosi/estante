@@ -229,7 +229,17 @@ with contextlib.redirect_stdout(saida):
     VALIDO["token"] = TOKEN
     c.post("/api/leitura/mangaupdates/entrar", json={"usuario": "pessoa-teste", "senha": SENHA})
     check(not c.get("/api/leitura/mangaupdates").get_json()["vencido"], "entrar de novo resolve")
+    _unlink, ocupado = Path.unlink, [3]
+
+    def unlink_ocupado(self, *a, **k):  # nas três primeiras vezes, outro programa está com o arquivo aberto
+        if self.name == "mangaupdates.acesso" and ocupado[0]:
+            ocupado[0] -= 1
+            raise PermissionError(13, "em uso")
+        return _unlink(self, *a, **k)
+
+    Path.unlink = unlink_ocupado
     st = c.post("/api/leitura/mangaupdates/sair").get_json()
+    Path.unlink = _unlink
     check(not st["conectado"] and not (T / "dados" / "mangaupdates.acesso").exists() and chamadas("/account/logout"),
           "Desconectar avisa o MangaUpdates e apaga o acesso guardado")
     check(serie("Série A")["ultimo_lido"] == 65, "as séries e os capítulos na Estante continuam iguais")

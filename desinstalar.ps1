@@ -2,6 +2,29 @@
 # Apaga o programa e os atalhos. Os seus dados (%APPDATA%\Estante) ficam, para o caso de instalar de novo.
 Add-Type -AssemblyName System.Windows.Forms
 $base = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+
+# Só desinstala uma Estante posta pelo instalador (...\Estante\app e ...\Estante\python). Rodado de qualquer outro
+# lugar (a pasta do projeto, por exemplo), para sem apagar nada.
+function EhInstalacao($base, $script) {
+  if ((Split-Path -Leaf (Split-Path -Parent $script)) -ne 'app') { return $false }
+  if (-not (Test-Path -LiteralPath (Join-Path $base 'python\pythonw.exe'))) { return $false }
+  if (-not (Test-Path -LiteralPath (Join-Path $base 'app\Estante.pyw'))) { return $false }
+  if ((Test-Path -LiteralPath (Join-Path $base '.git')) -or (Test-Path -LiteralPath (Join-Path $base 'app\.git'))) { return $false }
+  return $true
+}
+# Apaga só o que a Estante pôs na pasta dela; a pasta em si sai se ficar vazia.
+function ApagarPrograma($base) {
+  foreach ($nome in @('app', 'python', 'app-anterior', 'python-anterior', 'nova', 'instalando', 'atualizar.ps1', 'atualizacao.log')) {
+    $alvo = Join-Path $base $nome
+    if (Test-Path -LiteralPath $alvo) { Remove-Item -LiteralPath $alvo -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  if (-not (Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $base -Force -ErrorAction SilentlyContinue }
+}
+
+if (-not (EhInstalacao $base $PSCommandPath)) {
+  [Windows.Forms.MessageBox]::Show('Este arquivo só desinstala a Estante instalada pelo Instalar-Estante.exe. Nada foi apagado.', 'Estante') | Out-Null
+  exit 1
+}
 $aberta = $false
 try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 8765); $aberta = $c.Connected; $c.Close() } catch {}
 if ($aberta) {
@@ -15,5 +38,5 @@ foreach ($pasta in @([Environment]::GetFolderPath('Desktop'), [Environment]::Get
 }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Estante' -Recurse -ErrorAction SilentlyContinue
 Set-Location $env:TEMP
-Remove-Item $base -Recurse -Force -ErrorAction SilentlyContinue
+ApagarPrograma $base
 [Windows.Forms.MessageBox]::Show('A Estante foi desinstalada.', 'Estante') | Out-Null

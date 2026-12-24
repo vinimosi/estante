@@ -823,8 +823,32 @@ async function api(url, opts = {}) {
   const r = await fetch(url, o);
   let data = null;
   try { data = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error((data && data.error) || 'Algo deu errado (' + r.status + ')');
+  if (!r.ok) {
+    if (data && data.estragado) avisarEstragados();
+    throw new Error((data && data.error) || 'Algo deu errado (' + r.status + ')');
+  }
   return data;
+}
+// um arquivo de dados não abre: nada foi apagado, e a pessoa escolhe entre voltar uma cópia e começar do zero
+let avisouEstragados = 0;
+async function avisarEstragados(ja) {
+  if (!ja && (Date.now() - avisouEstragados < 60000 || $('modalWrap').classList.contains('show'))) return;
+  avisouEstragados = Date.now();
+  let l = [];
+  try { l = (await (await fetch('/api/dados/estragados')).json()).estragados || []; } catch (e) { return; }
+  if (!l.length) { if (ja) { closeModal(); await loadCfg(); S.lastJson = ''; load(); } return; }
+  openModal(head('Um arquivo de dados está estragado') + `<div class="body">
+    <p class="hint" style="margin-top:0">Isso acontece, por exemplo, quando o computador desliga no meio de uma gravação. Nada foi apagado: a Estante parou de mexer no arquivo e guardou ele como estava, na pasta de dados.</p>
+    <div class="fontes">${l.map(x => `<div class="fonte"><div class="q"><b>Não consegui ler ${esc(x.nome)}</b>
+      <small>${x.quando ? 'A cópia de segurança mais nova é de ' + quandoCopia(x.quando) + '.' : 'Nenhuma cópia de segurança tem esse arquivo.'}</small></div>
+      ${x.quando ? `<button class="btn primary" onclick="consertarDados(${jsArg(x.arquivo)})">Voltar a cópia</button>` : ''}
+      <button class="btn ghost" onclick="consertarDados(${jsArg(x.arquivo)}, true)">Começar do zero</button></div>`).join('')}</div>
+  </div>`);
+}
+async function consertarDados(arquivo, zero) {
+  if (zero && !confirm('Começar com esse arquivo vazio? O estragado continua guardado na pasta de dados da Estante.')) return;
+  try { await api('/api/dados/consertar', {method: 'POST', body: {arquivo, do_zero: !!zero}}); toast(zero ? 'Pronto, começando do zero.' : 'Pronto, a cópia voltou.'); avisarEstragados(true); }
+  catch (e) { toast(e.message, true); }
 }
 function toast(msg, err) {
   const t = document.createElement('div');
@@ -971,11 +995,10 @@ async function load() {
     const res = await api('/api/games');
     if (S.estante === 'leitura') return;  // trocou para a Leitura enquanto a lista dos jogos vinha: ela não serve mais
     const games = res.games;
-    if (res.removed && res.removed.length) {
-      const n = res.removed.length;
-      toast(n === 1 ? '“' + res.removed[0] + '” saiu da estante porque o jogo não está mais na pasta.'
-                    : n + ' jogos saíram da estante porque não estão mais nas pastas: ' + res.removed.join(', '));
-      if (S.open && !games.some(g => g.id === S.open)) closeDrawer();
+    if (res.fora && res.fora.length) {
+      const n = res.fora.length;
+      toast(n === 1 ? 'Não achei mais o arquivo de “' + res.fora[0] + '”. O jogo continua na estante, com o tempo jogado.'
+                    : 'Não achei mais o arquivo de ' + n + ' jogos. Eles continuam na estante, com o tempo jogado: ' + res.fora.join(', '));
     }
     if (res.relinked && res.relinked.length) {
       const n = res.relinked.length;
@@ -1656,7 +1679,7 @@ function renderDrawer() {
         ${g.developer ? `<div class="dev">por ${esc(g.developer)}</div>` : ''}
         ${infoPills(g)}
         ${g.running ? '<div style="color:#8fd8a8;font-weight:600;margin-top:6px">Jogando agora</div>' : ''}
-        ${g.missing ? '<div style="color:#ffa49c;font-size:13px;margin-top:6px">Não encontrei o arquivo do jogo. Corrija o caminho em Editar.</div>' : ''}
+        ${g.missing ? '<div style="color:#ffa49c;font-size:13px;margin-top:6px">Não encontrei o arquivo do jogo. O tempo jogado e as anotações continuam guardados. Se ele mudou de lugar, corrija o caminho em Editar.</div>' : ''}
         <div class="acts">
           <button class="btn primary" onclick="play('${g.id}')" ${g.running ? 'disabled' : ''}>${ic('play')}Jogar</button>
           ${g.wand && !g.pelo_wand ? `<button class="btn" onclick="play('${g.id}', undefined, true)" ${g.running ? 'disabled' : ''} title="Abre o jogo pelo Wand, já com o trainer">Jogar com Wand</button>` : ''}
@@ -1719,7 +1742,7 @@ function fontesHTML(g) {
   if (fs.length < 2) return '';
   return `<div class="sec"><h3>Onde você tem este jogo</h3><div class="fontes">${fs.map((f, i) => `
     <div class="fonte"><div class="q"><b>${dot(f.loja)}${esc(f.nome_loja)}${i ? '' : ' <span class="principal">abre por aqui</span>'}</b>
-      ${f.nome && f.nome !== g.name && f.nome !== 'Arquivo do jogo' ? `<small>${esc(f.nome)}</small>` : ''}</div>
+      ${f.nome && f.nome !== g.name && f.nome !== 'Arquivo do jogo' ? `<small>${esc(f.nome)}</small>` : ''}${f.fora ? '<small>O arquivo não está mais no lugar</small>' : ''}</div>
       ${i ? `<button class="btn" onclick="play('${g.id}', ${i - 1})" ${g.running ? 'disabled' : ''}>${ic('play')}Abrir por aqui</button>
         <button class="btn ghost" onclick="fontePrincipal(${i - 1})" title="Clicar em Jogar passa a abrir por aqui">Usar como padrão</button>
         <button class="btn ghost" onclick="separar(${i - 1})" title="Volta a ser um jogo separado na estante">Separar</button>` : ''}
@@ -3002,7 +3025,8 @@ function renderSerie() {
     ${(s.genres || []).length ? `<div class="sec"><h3>Gêneros</h3><div class="genres">${s.genres.map(x => `<span>${esc(x)}</span>`).join('')}</div></div>` : ''}
     <div class="sec"><h3>Capítulos</h3>${capitulosHTML(s)}</div>
     ${parecidasHTML(s)}
-    ${s.local ? `<div class="sec"><h3>No seu PC</h3><div class="path">${esc(s.local.pasta)}</div><p class="hint">${s.local.caps.length} ${s.local.caps.length === 1 ? 'capítulo' : 'capítulos'} nessa pasta.</p></div>` : `<div class="sec"><h3>Onde você lê</h3>
+    ${s.local_fora ? `<div class="sec"><h3>No seu PC</h3><div class="path">${esc(s.local_fora)}</div><p class="hint">Essa pasta não está no lugar agora. Enquanto isso, valem os sites.</p></div>` : ''}
+    ${s.local ? `<div class="sec"><h3>No seu PC</h3><div class="path">${esc(s.local.pasta)}</div><p class="hint">${s.local.caps.length} ${s.local.caps.length === 1 ? 'capítulo' : 'capítulos'} nessa pasta.${s.local.fora ? ' Ela não está no lugar agora. O seu progresso continua guardado, e os capítulos abrem de novo quando ela voltar, mesmo com outro nome.' : ''}</p></div>` : `<div class="sec"><h3>Onde você lê</h3>
       ${(s.sites_info || []).length ? `<div class="fontes" style="margin-bottom:10px">${s.sites_info.map(x => `
         <div class="fonte"><div class="q"><b>${dotSite(x.site)}${esc(x.nome)}${x.principal ? ' <span class="principal">principal</span>' : ''}</b>
           <small>${x.ultimo_txt ? 'Até o capítulo ' + esc(capTxt(x.ultimo_txt)) + ' lá' : 'Ainda não olhado'}</small></div>
@@ -3300,7 +3324,7 @@ async function addPastaQ() {
   catch (e) { toast(e.message, true); }
 }
 async function tirarPastaQ(p) {
-  if (!confirm('Parar de acompanhar esta pasta? As séries dela saem da Leitura (os arquivos continuam no seu PC).')) return;
+  if (!confirm('Parar de acompanhar esta pasta? As séries dela saem da Leitura (os arquivos continuam no seu PC). Se você acrescentar a pasta de novo, elas voltam com o seu progresso.')) return;
   try { await api('/api/leitura/pastas', {method: 'POST', body: {tirar: p}}); S.lastJson = ''; await load(); openPastasQuadrinhos(); } catch (e) { toast(e.message, true); }
 }
 function leituraCfgHTML() {

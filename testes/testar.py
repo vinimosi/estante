@@ -80,9 +80,10 @@ nomes = sorted(f"{g['loja'] or '-'}:{g['name']}" for g in d["games"])
 print("   ", nomes)
 esperado = {("steam", "Portal 2 (que eu pus à mão)"), ("steam", "Dota 2"), ("steam", "Hades"), ("epic", "Hades"), ("epic", "Alan Wake 2"),
             ("gog", "The Witcher 3: Wild Hunt"), ("ea", "Battlefield 1"), ("ubisoft", "Assassin's Creed Origins"),
-            ("battlenet", "Overwatch"), ("battlenet", "Call of Duty"), ("xbox", "Forza Horizon 5"), ("", "Stardew Valley")}
+            ("battlenet", "Overwatch"), ("battlenet", "Call of Duty"), ("xbox", "Forza Horizon 5"), ("", "Stardew Valley"),
+            ("", "Jogo apagado")}
 check(set(gs) == esperado, "entraram exatamente os jogos certos (sem ferramentas, trilhas, DLC, Unreal, instalação incompleta, pastas inexistentes)")
-check("Jogo apagado" in d["removed"] or "Jogo apagado" not in str(d["games"]), "jogo avulso cujo arquivo sumiu saiu (como antes)")
+check(gs[("", "Jogo apagado")]["missing"] and gs[("", "Jogo apagado")]["fora_desde"], "jogo avulso cujo arquivo sumiu continua na estante, marcado")
 p2 = gs[("steam", "Portal 2 (que eu pus à mão)")]
 check(p2["id"] == "p2" and p2["playtime"] == 3600 and p2["tags"] == ["Puzzle"] and p2["favorite"] and p2["cover"] == "p2_1.jpg",
       "Portal 2 adicionado à mão virou jogo da Steam mantendo id, tempo, coleção, favorito e capa")

@@ -192,6 +192,14 @@ def _abrir_troca(sem_abrir=False):
     subprocess.Popen(args, creationflags=flags, close_fds=True)
 
 
+def _esperar_jogos():
+    """Fechar a Estante no meio de um jogo interromperia a contagem do tempo."""
+    while CTX["jogos_abertos"]():
+        estado["esperando_jogo"] = True
+        time.sleep(10)
+    estado["esperando_jogo"] = False
+
+
 def atualizar():
     """Em segundo plano: espera os jogos fecharem, baixa, prepara e fecha a Estante para o script trocar."""
     nova = _cfg().get("nova")
@@ -199,11 +207,9 @@ def atualizar():
         return
     estado.update(baixando=True, progresso=0, erro="")
     try:
-        while CTX["jogos_abertos"]():  # fechar a Estante com um jogo aberto perderia o tempo jogado
-            estado["esperando_jogo"] = True
-            time.sleep(10)
-        estado["esperando_jogo"] = False
+        _esperar_jogos()
         preparar(nova, lambda p: estado.update(progresso=round(p * 100)))
+        _esperar_jogos()  # um jogo pode ter sido aberto enquanto a versão nova baixava
         print(f"[atualizacao] versão {nova['versao']} baixada; fechando para trocar")
         _abrir_troca()
         time.sleep(1)

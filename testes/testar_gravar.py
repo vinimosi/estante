@@ -21,7 +21,7 @@ os.environ["ESTANTE_DATA"] = str(T / "dados")
 sys.path.insert(0, _PROJ)
 sys.path.insert(0, os.path.dirname(__file__))
 import sem_janelas  # noqa: E402,F401  (nada abre de verdade no Windows)
-from caminhos import gravar_json, ler_json  # noqa: E402
+from caminhos import DadosEstragados, gravar_json, ler_json  # noqa: E402
 
 ok = 0
 
@@ -72,7 +72,12 @@ check(not list(T.glob("*.tmp")), "não sobram arquivos temporários")
 print("Arquivo estragado e arquivo que não existe")
 check(ler_json(T / "nao-existe.json", {"x": 1}) == {"x": 1}, "arquivo que não existe: usa o padrão")
 (T / "config.json").write_text('{"pastas": [', "utf-8")
-check(ler_json(T / "config.json", {}) == {}, "arquivo estragado: usa o padrão")
+try:
+    ler_json(T / "config.json", {})
+    veio_vazio = True
+except DadosEstragados as e:
+    veio_vazio = e.arquivo != "config.json"
+check(not veio_vazio, "arquivo estragado: avisa, em vez de seguir com ele vazio")
 copias = list(T.glob("config-estragado-*.json"))
 check(len(copias) == 1 and copias[0].read_text("utf-8") == '{"pastas": [', "e guarda uma cópia do arquivo estragado")
 

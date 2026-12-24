@@ -86,23 +86,42 @@ def escanear(raiz):
     for item in sorted(raiz.iterdir(), key=lambda p: _natural(p.name)):
         if item.name.startswith("."):
             continue
-        if item.is_dir():
-            caps = []
-            for sub in sorted(item.iterdir(), key=lambda p: _natural(p.name)):
-                if sub.is_dir() and _tem_imagens(sub):
-                    caps.append(_capitulo(sub))
-                elif sub.is_file():
-                    c = _capitulo(sub)
-                    if c:
-                        caps.append(c)
-            if not caps and _tem_imagens(item):
-                caps = [_capitulo(item)]  # a própria pasta é o capítulo
-            if caps:
-                out.append({"nome": item.name, "pasta": str(item), "caps": _numerar(caps)})
-        elif item.suffix.lower() in ARQUIVOS:
-            c = _capitulo(item)
-            out.append({"nome": re.sub(r"[_.]+", " ", item.stem).strip(), "pasta": str(item), "caps": _numerar([c])})
+        try:
+            e = _serie_em(item)
+        except OSError as ex:  # uma pasta sem permissão não pode esconder as outras
+            print(f"[quadrinhos] não consegui olhar {item}: {ex}")
+            continue
+        if e:
+            out.append(e)
     return out
+
+
+def _serie_em(item):
+    """A série desta subpasta ou deste arquivo solto (None quando não é quadrinho)."""
+    if item.is_dir():
+        caps = []
+        for sub in sorted(item.iterdir(), key=lambda p: _natural(p.name)):
+            if sub.is_dir() and _tem_imagens(sub):
+                caps.append(_capitulo(sub))
+            elif sub.is_file():
+                c = _capitulo(sub)
+                if c:
+                    caps.append(c)
+        if not caps and _tem_imagens(item):
+            caps = [_capitulo(item)]  # a própria pasta é o capítulo
+        return {"nome": item.name, "pasta": str(item), "caps": _numerar(caps)} if caps else None
+    if item.suffix.lower() in ARQUIVOS:
+        return {"nome": re.sub(r"[_.]+", " ", item.stem).strip(), "pasta": str(item), "caps": _numerar([_capitulo(item)])}
+    return None
+
+
+def _marca(caminho):
+    """O número que o Windows dá para a pasta ou o arquivo. Ele não muda quando a pessoa troca o nome ou o lugar."""
+    try:
+        st = os.stat(caminho)
+    except OSError:
+        return ""
+    return f"{st.st_dev}-{st.st_ino}" if st.st_ino else ""
 
 
 def nome_bonito(n):
@@ -173,7 +192,9 @@ def pastas():
 
 
 def sincronizar():
-    """Coloca na Leitura as séries das pastas de quadrinhos e atualiza a lista de capítulos de cada uma."""
+    """Coloca na Leitura as séries das pastas de quadrinhos e atualiza a lista de capítulos de cada uma.
+    Uma série nunca sai sozinha: se a pasta dela não está mais no lugar, a série fica marcada como "fora", com o
+    progresso, até a pasta voltar (mesmo com outro nome) ou a pessoa tirar a série da estante."""
     encontradas = []
     for raiz in pastas():
         try:
@@ -184,8 +205,30 @@ def sincronizar():
     with L.CTX["lock"]:
         d = L._load()
         por_pasta = {s["local"]["pasta"]: s for s in d["series"] if s.get("local")}
+        vivas = {e["pasta"] for e in encontradas}
+        guardadas = d.setdefault("guardadas", [])  # séries de pastas que a pessoa parou de acompanhar
+        sumidas = [s for p, s in por_pasta.items() if p not in vivas] + guardadas
+
+        def a_mesma(e, marca):
+            """A série desta pasta, se ela só trocou de nome ou de lugar (ou se a pasta voltou a ser acompanhada)."""
+            nomes, titulo = {c["nome"] for c in e["caps"]}, nome_bonito(e["nome"]).lower()
+            comuns = [s for s in sumidas if nomes & {c["nome"] for c in s["local"]["caps"]}]  # algum capítulo igual
+            return (next((s for s in sumidas if s["local"]["pasta"] == e["pasta"]), None)
+                    or next((s for s in comuns if marca and s["local"].get("marca") == marca), None)
+                    or next((s for s in comuns if titulo in {nome_bonito(n).lower() for n in (
+                        s["name"], Path(s["local"]["pasta"]).name, Path(s["local"]["pasta"]).stem)}), None))
+
         for e in encontradas:
-            s = por_pasta.get(e["pasta"])
+            s, marca = por_pasta.get(e["pasta"]), _marca(e["pasta"])
+            if not s:
+                s = a_mesma(e, marca)
+                if s:
+                    print(f"[quadrinhos] {s['name']} agora está em {e['pasta']}")
+                    s["local"]["pasta"] = e["pasta"]
+                    sumidas.remove(s)
+                    if s in guardadas:
+                        guardadas.remove(s)
+                        d["series"].append(s)
             if not s:
                 s = L.nova_serie(nome_bonito(e["nome"]))
                 s["origem"], s["site"] = "local", "local"
@@ -193,26 +236,20 @@ def sincronizar():
                 d["series"].append(s)
                 novas.append(s["id"])
             antes = {c["arq"] for c in s["local"]["caps"]}
-            s["local"]["caps"] = e["caps"]
+            s["local"].update(caps=e["caps"], marca=marca, fora=False)
             maior = max(c["n"] for c in e["caps"])
             novos = [c for c in e["caps"] if c["arq"] not in antes]
             if s.get("ultimo_disponivel") is None or maior > s["ultimo_disponivel"]:
                 L._subiu(d, s, maior, avisar=bool(antes) and bool(novos), site="local")
             if not s.get("cover"):
                 capas.append((s["id"], e["caps"][0]))
-        # séries cuja pasta sumiu saem (a não ser que o disco ou a pasta principal esteja desligada)
-        vivas = {e["pasta"] for e in encontradas}
         raizes = [Path(r) for r in pastas()]
-
-        def fica(s):
-            if not s.get("local") or s["local"]["pasta"] in vivas:
-                return True
-            p = Path(s["local"]["pasta"])
-            if p.anchor and not os.path.exists(p.anchor):
-                return True  # HD externo desligado
-            raiz = next((r for r in raizes if r == p.parent or r in p.parents), None)
-            return raiz is not None and not raiz.exists()  # pasta principal fora do ar: espera voltar
-        d["series"] = [s for s in d["series"] if fica(s)]
+        for s in [s for s in d["series"] if s.get("local") and s["local"]["pasta"] not in vivas]:
+            s["local"]["fora"] = True
+            if not any(r in Path(s["local"]["pasta"]).parents for r in raizes) and not L.em_algum_site(s):
+                # a pessoa parou de acompanhar a pasta: a série sai da tela, mas volta com tudo se a pasta voltar
+                d["series"].remove(s)
+                guardadas.append(s)
         L._save(d)
     for sid, cap in capas:  # capa = primeira página do primeiro capítulo
         try:
@@ -254,6 +291,9 @@ def rotas(bp):
     @bp.get("/api/leitura/local/<sid>/<int:i>")
     def api_local_paginas(sid, i):
         s, cap = _serie_cap(sid, i)
+        if not os.path.exists(cap["arq"]):
+            return jsonify({"error": "Não achei esse capítulo no seu PC. A pasta mudou de lugar ou o disco está desligado? "
+                                     "O seu progresso continua guardado."}), 400
         if cap["tipo"] == "pdf":
             return jsonify({"pdf": True, "paginas": 0})
         try:

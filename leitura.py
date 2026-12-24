@@ -1139,6 +1139,16 @@ def proximo_capitulo(s):
     return {"num": num_txt(n), "url": url, "existe": existe, "site": site, "site_nome": st["nome"] if st else ""}
 
 
+def em_algum_site(s):
+    return any(k != "local" for k in s.get("por_site") or {})  # "local" é o próprio computador
+
+
+def lida_no_pc(s):
+    """A série é lida pelos arquivos do computador. Quando a pasta dela saiu do lugar e ela também está em algum site,
+    passa a valer o site, até a pasta voltar."""
+    return bool(s.get("local")) and not (s["local"].get("fora") and em_algum_site(s))
+
+
 def serie_out(s):
     d = dict(s)
     d["cover_url"] = f"/covers/{s['cover']}" if s.get("cover") else None
@@ -1178,13 +1188,15 @@ def serie_out(s):
     d["primeiro_site"] = {k: (site_por_chave(v.get("site")) or {}).get("nome", "") for k, v in (s.get("primeiro") or {}).items()}
     d["lido_txt"] = num_txt(lido)
     d["disp_txt"] = num_txt(disp)
-    if s.get("local"):  # quadrinhos do PC: o próximo é o primeiro capítulo depois do lido
+    if s.get("local") and not lida_no_pc(s):
+        d["local"], d["local_fora"] = None, s["local"]["pasta"]
+    elif s.get("local"):  # quadrinhos do PC: o próximo é o primeiro capítulo depois do lido
         caps = s["local"]["caps"]
         i = next((k for k, c in enumerate(caps) if lido is None or c["n"] > lido), None)
         if i is None and s.get("cap_aberto") is not None and s["cap_aberto"] < len(caps):
             i = s["cap_aberto"]
         d["local"] = {"caps": [{"n": c["n"], "nome": c["nome"], "tipo": c["tipo"]} for c in caps], "pasta": s["local"]["pasta"],
-                      "paginas": s["local"].get("paginas") or {}, "proximo": i}
+                      "paginas": s["local"].get("paginas") or {}, "proximo": i, "fora": bool(s["local"].get("fora"))}
         d["proximo_cap"] = {"num": num_txt(caps[i]["n"]) if i is not None else "", "url": "", "existe": i is not None, "site": "local",
                             "site_nome": "seu PC"}
         d["site_nome"] = "No seu PC"
@@ -1572,7 +1584,7 @@ def juntar_series(ids, principal):
         ss = [s for s in (achar(d, i) for i in dict.fromkeys(ids or [])) if s]
         if len(ss) < 2:
             raise ValueError("Escolha pelo menos duas séries para juntar.")
-        if sum(1 for s in ss if s.get("local")) > 1:
+        if sum(1 for s in ss if s.get("local") and not s["local"].get("fora")) > 1:
             raise ValueError("Duas séries de pastas diferentes do seu PC não podem virar uma só.")
         p = next((s for s in ss if s["id"] == principal), ss[0])
         outras = [s for s in ss if s is not p]
@@ -1600,8 +1612,9 @@ def juntar_series(ids, principal):
                 for c in ("mu_id", "mu_sinc", "url_mu", "mu_tentado"):
                     if o.get(c) is not None:
                         p[c] = o[c]
-            if not p.get("local") and o.get("local"):
-                p["local"], p["cap_aberto"] = o["local"], o.get("cap_aberto")
+            if o.get("local") and (not p.get("local") or p["local"].get("fora")):
+                paginas = {**((p.get("local") or {}).get("paginas") or {}), **(o["local"].get("paginas") or {})}
+                p["local"], p["cap_aberto"] = {**o["local"], "paginas": paginas}, o.get("cap_aberto")
             if o.get("nota") and o["nota"] not in (p.get("nota") or ""):
                 p["nota"] = ((p.get("nota") or "") + "\n\n" + o["nota"]).strip()
             if not p.get("weebcentral") and o.get("weebcentral"):
@@ -2200,7 +2213,7 @@ def _series_ativas(d):
     for n in d.get("novidades") or []:
         if (n.get("t") or 0) > limite:
             lancou[n["s"]] = lancou.get(n["s"], 0) + 1
-    ativas = [s for s in d["series"] if not s.get("hidden") and not s.get("local") and not _acabou(s)
+    ativas = [s for s in d["series"] if not s.get("hidden") and not lida_no_pc(s) and not _acabou(s)
               and s.get("lista_anilist") not in ("Larguei", "Terminado")]
     return sorted(ativas, key=lambda s: (s.get("lista_anilist") != "Lendo", -lancou.get(s["id"], 0), -(s.get("ultima_leitura") or 0)))
 

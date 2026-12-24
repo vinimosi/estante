@@ -3,7 +3,6 @@ Abre a Estante como um programa: sem terminal, numa janela própria
 e com um ícone perto do relógio. Fecha sozinha quando a janela é fechada.
 """
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -14,12 +13,16 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 os.chdir(BASE)
 sys.path.insert(0, str(BASE))
+import instancia  # noqa: E402
 from caminhos import navegador_app, pasta_dados  # noqa: E402
 
 # sem terminal, tudo o que seria mostrado vai para um arquivo de registro
 _arq = pasta_dados() / "estante.log"
-if _arq.exists() and _arq.stat().st_size > 1_000_000:  # começa de novo quando passa de 1 MB
-    _arq.unlink()
+try:
+    if _arq.exists() and _arq.stat().st_size > 1_000_000:  # começa de novo quando passa de 1 MB
+        _arq.unlink()
+except OSError:
+    pass  # outra Estante está usando o registro: ele recomeça da próxima vez
 _log = open(_arq, "a", encoding="utf-8", buffering=1)
 sys.stdout = sys.stderr = _log
 import logging  # noqa: E402
@@ -30,10 +33,13 @@ PORTA = 8765
 URL = f"http://127.0.0.1:{PORTA}"
 
 
-def ja_esta_aberta():
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", PORTA)) == 0
+def avisar(texto):
+    print(texto)
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, texto, "Estante", 0x40)
+    except Exception:
+        pass
 
 
 def abrir_janela():
@@ -46,8 +52,13 @@ def abrir_janela():
 
 
 def main():
-    if ja_esta_aberta():
+    # uma Estante de cada vez: duas gravando os mesmos dados apagariam o trabalho uma da outra
+    quem = instancia.decidir(PORTA, pasta_dados())
+    if quem == "aberta":
         abrir_janela()
+        return
+    if quem != "livre":
+        avisar(instancia.AVISOS[quem])
         return
 
     import app as estante
@@ -129,6 +140,7 @@ def main():
         print("Ícone perto do relógio indisponível:", e)
         fim.wait()
 
+    estante.anotar_abertas()  # se um jogo ficou aberto, o tempo dele até aqui não se perde
     servidor.shutdown()
     os._exit(0)
 
