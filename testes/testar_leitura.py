@@ -206,7 +206,38 @@ print("Fila da extensão (Estante estava fechada)")
 ontem = (time.time() - 86400) * 1000
 c.post("/api/leitura/progresso", headers=EXT, json={"url": "https://asurascans.com/comics/solo-leveling-059befe1/chapter/116", "titulo": "Solo Leveling", "quando": ontem})
 s = serie("Solo Leveling")
-check(abs(s["ultima_leitura"] - ontem / 1000) < 2, "capítulo guardado pela extensão entra com a hora em que você leu")
+check(any(x["s"] == s["id"] and x["c"] == 116 and abs(x["t"] - ontem / 1000) < 2 for x in leitura._load()["leituras"]),
+      "capítulo guardado pela extensão entra com a hora em que você leu")
+recente = s["ultima_leitura"]
+
+
+def guardado(n, dias):
+    t = int((time.time() - dias * 86400) * 1000)
+    c.post("/api/leitura/progresso", headers=EXT, json={"url": f"https://asurascans.com/comics/solo-leveling-059befe1/chapter/{n}",
+                                                        "titulo": "Solo Leveling", "quando": t, "lendo": True})
+    return t / 1000
+
+
+def historico():
+    return [x for x in leitura._load()["leituras"] if x["s"] == s["id"]]
+
+
+antes = len(historico())
+t117 = guardado(117, 45)
+h = historico()
+check(len(h) == antes + 1 and any(x["c"] == 117 and abs(x["t"] - t117) < 1 for x in h), "guardado há mais de 30 dias também entra com a data em que você leu")
+check(serie("Solo Leveling")["ultima_leitura"] == recente and recente > ontem / 1000 + 3600, "e não faz a série parecer lida há mais tempo do que foi")
+fixo = int((time.time() - 40 * 86400) * 1000)
+lote = [{"url": f"https://asurascans.com/comics/solo-leveling-059befe1/chapter/{n}", "titulo": "Solo Leveling", "quando": fixo + k * 7200e3, "lendo": True}
+        for k, n in enumerate((118, 119, 120))]
+for parte in (lote[:2], lote, lote):  # a entrega parou no meio e recomeçou duas vezes
+    for x in parte:
+        c.post("/api/leitura/progresso", headers=EXT, json=x)
+check([x["c"] for x in historico() if x["c"] in (118, 119, 120)] == [118, 119, 120], "entrega que recomeça do início não repete nada no histórico")
+c.post("/api/leitura/progresso", headers=EXT, json=dict(lote[0], quando=fixo + 5 * 86400e3))
+check(len([x for x in historico() if x["c"] == 118]) == 2, "mas reler o mesmo capítulo outro dia conta de novo")
+ts = [x["t"] for x in leitura._load()["leituras"]]
+check(ts == sorted(ts), "o histórico fica em ordem de data, mesmo com o que chega atrasado")
 
 print("Trocar endereço do site")
 sites = c.get("/api/leitura/sites").get_json()["sites"]

@@ -958,6 +958,21 @@ def _marcar_lido(s, n, caminho, site):
         s["ultimo_lido"], s["caminho_lido"], s["site_lido"] = n, caminho, site
 
 
+def anotar_leitura(d, sid, n, t, site):
+    """Põe um capítulo aberto no histórico, no lugar certo pela data (o que a extensão guardou chega depois). O mesmo
+    capítulo de novo em menos de uma hora, ou a mesma entrega repetida, conta uma vez só."""
+    L = d["leituras"]
+    i = len(L)
+    while i and L[i - 1]["t"] > t:
+        i -= 1
+    if any(x["s"] == sid and x["c"] == n and abs(x["t"] - t) <= 3600 for x in L[max(0, i - 1):i + 1]):
+        return
+    if any(x["s"] == sid and x["c"] == n and x["t"] == t for x in L):
+        return
+    L.insert(i, {"s": sid, "c": n, "t": t, "site": site})
+    d["leituras"] = L[-20000:]
+
+
 def registrar(dados):
     """Recebe da extensão (ou do link colado) o que foi aberto no site e atualiza a série."""
     info = entender_link(dados.get("url") or "")
@@ -974,7 +989,7 @@ def registrar(dados):
     titulo = titulo or titulo_do_slug(info["slug"], info["site"])
     agora = time.time()
     quando = num(dados.get("quando"))  # a extensão guarda o capítulo se a Estante estiver fechada e manda depois
-    if quando and agora - 30 * 86400 < quando / 1000 < agora:
+    if quando and agora - 5 * 366 * 86400 < quando / 1000 < agora:  # mais velho que isso é relógio errado
         agora = quando / 1000
     nova = False
     with CTX["lock"]:
@@ -1026,13 +1041,11 @@ def registrar(dados):
                                   "total": int(pos.get("total") or 0) if pos else (velho.get("total") if mesmo else 0)}
             if s.get("lendo") and s.get("ultimo_lido") is not None and s["lendo"].get("n", 0) <= s["ultimo_lido"]:
                 s["lendo"] = None
-            s["ultima_leitura"] = agora
+            s["ultima_leitura"] = max(agora, s.get("ultima_leitura") or 0)  # o guardado pode chegar depois de um mais novo
             if s.get("novo_desde") and s.get("ultimo_lido") is not None and s.get("ultimo_disponivel") is not None and s["ultimo_lido"] >= s["ultimo_disponivel"]:
                 s["novo_desde"] = None
-            ult = d["leituras"][-1] if d["leituras"] else None
-            if "posicao" not in dados and (not ult or ult.get("s") != s["id"] or ult.get("c") != n or agora - ult.get("t", 0) > 3600):
-                d["leituras"].append({"s": s["id"], "c": n, "t": agora, "site": info["site"]})
-                d["leituras"] = d["leituras"][-20000:]
+            if "posicao" not in dados:
+                anotar_leitura(d, s["id"], n, agora, info["site"])
             if s.get("ultimo_disponivel") is None or n > s["ultimo_disponivel"]:
                 s["ultimo_disponivel"] = n
         caps = {}
@@ -1283,7 +1296,7 @@ def _lista_pronta(lc):
             series.append(o)
         c.update(chave=chave, quando=time.time(), series=json.dumps(series, ensure_ascii=False, separators=(",", ":")),
                  novidades=[n for n in reversed(d["novidades"]) if n["s"] in ids][:200],
-                 historico=[x for x in reversed(d["leituras"]) if x["s"] in ids][:300])
+                 historico=sorted((x for x in d["leituras"] if x["s"] in ids), key=lambda x: -x["t"])[:300])
     return c
 
 
@@ -2302,10 +2315,7 @@ def marcar_lido_no_leitor(d, s, n, fim, onde):
             s["novo_desde"] = None
         if (s.get("lendo") or {}).get("n", n + 1) <= n:
             s["lendo"] = None
-    ult = d["leituras"][-1] if d["leituras"] else None
-    if not ult or ult.get("s") != s["id"] or ult.get("c") != n or agora - ult.get("t", 0) > 3600:
-        d["leituras"].append({"s": s["id"], "c": n, "t": agora, "site": onde})
-        d["leituras"] = d["leituras"][-20000:]
+    anotar_leitura(d, s["id"], n, agora, onde)
 
 
 def iniciar(app, ctx):

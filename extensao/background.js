@@ -77,28 +77,27 @@ function esvaziar() {
   return emOrdem(async () => {
     const {fila = []} = await chrome.storage.local.get('fila');
     if (!fila.length) return {pendentes: 0};
-    const resto = [];
-    let ultimo = null, conectou = false;
-    for (const item of fila) {
-      if (conectou === null) { resto.push(item); continue; }
+    const ficam = [];  // a Estante não conseguiu guardar agora: tenta de novo na próxima vez
+    let ultimo = null, i = 0;
+    for (; i < fila.length; i++) {
+      const item = fila[i];
       try {
         const r = await fetch(ESTANTE + '/api/leitura/progresso', {
           method: 'POST', headers: {'Content-Type': 'application/json', 'X-Estante-Extensao': '1', 'X-Estante-Navegador': NAVEGADOR, 'X-Estante-Versao': VERSAO},
           body: JSON.stringify(item),
         });
-        conectou = true;
         const j = await r.json().catch(() => ({}));
-        if (r.status >= 500) resto.push(item);
-        else if (r.ok && j.capitulo) ultimo = {...j, quando: item.quando};
+        if (r.ok && j.ok && j.capitulo) ultimo = {...j, quando: item.quando};
+        // só sai da fila o que a Estante guardou (ok) ou o que ela não entende (400). Com um arquivo de dados estragado
+        // (409) ou outro programa respondendo no lugar dela, o capítulo espera.
+        if (!(r.ok && j.ok) && r.status !== 400) ficam.push(item);
       } catch (e) {
-        resto.push(item);  // Estante fechada: guarda e manda quando ela abrir
-        conectou = null;
+        break;  // Estante fechada: o resto fica guardado e vai quando ela abrir
       }
+      // grava a cada capítulo entregue: se o navegador ou a Estante fechar no meio, a entrega continua daqui, sem repetir
+      await chrome.storage.local.set({fila: [...ficam, ...fila.slice(i + 1)], ...(ultimo ? {ultimo} : {})});
     }
-    const extra = {fila: resto};
-    if (ultimo) extra.ultimo = ultimo;
-    await chrome.storage.local.set(extra);
-    return {pendentes: resto.length, ultimo};
+    return {pendentes: ficam.length + fila.length - i, ultimo};
   });
 }
 

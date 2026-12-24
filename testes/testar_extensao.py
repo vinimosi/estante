@@ -336,6 +336,40 @@ with sync_playwright() as p:
     print("Estante fechada")
     estante.shutdown()
     time.sleep(0.5)
+    ler_fila = lambda: [x["url"].rsplit("/", 1)[1] for x in sw.evaluate("chrome.storage.local.get('fila').then(v => v.fila || [])")]
+    recebidos, segura = [], threading.Event()
+
+    class Lenta(BaseHTTPRequestHandler):  # responde as duas primeiras, demora na terceira e a recusa com 409
+        def do_POST(self):
+            x = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            n = x["url"].rsplit("/", 1)[1]
+            recebidos.append(n)
+            if n == "3":
+                segura.wait(20)
+            corpo = json.dumps({"error": "estragado"} if n == "3" else {"ok": True, "capitulo": n, "nome": "X"}).encode()
+            self.send_response(409 if n == "3" else 200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def do_GET(self):
+            self.send_error(404)
+
+        def log_message(self, *a):
+            pass
+
+    lenta = ThreadingHTTPServer(("127.0.0.1", PORTA), Lenta)
+    threading.Thread(target=lenta.serve_forever, daemon=True).start()
+    sw.evaluate("chrome.storage.local.set({fila: [1, 2, 3, 4].map(n => ({url: 'https://asurascans.com/comics/x-059befe1/chapter/' + n, lendo: true, quando: n}))})")
+    sw.evaluate("void esvaziar()")
+    check(esperar(lambda: recebidos[-1:] == ["3"], 10) and ler_fila() == ["3", "4"],
+          f"o que já foi entregue sai da fila na hora: se fechar no meio, continua dali {ler_fila()}")
+    segura.set()
+    check(esperar(lambda: ler_fila() == ["3"], 10) and recebidos[:4] == ["1", "2", "3", "4"], f"o que a Estante não conseguiu guardar fica para depois {ler_fila()}")
+    lenta.shutdown()
+    lenta.server_close()
+    sw.evaluate("chrome.storage.local.set({fila: []})")
     pg.goto("http://asurascans.com/comics/solo-leveling-059befe1/chapter/108")
     pg.evaluate("history.pushState({}, '', '/comics/solo-leveling-059befe1/chapter/110')")
     check(esperar(lambda: len(sw.evaluate("chrome.storage.local.get('fila').then(v => v.fila || [])")) >= 1, 10),
