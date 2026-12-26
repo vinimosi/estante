@@ -1,0 +1,31 @@
+/* As fontes de leitura */
+.f-linha{display:flex;flex-wrap:wrap;align-items:center;gap:var(--e2) var(--e4);margin:var(--e5) 0 var(--e4)}
+.f-linha>label:not(.so-leitor):not(.f-se){flex:1 0 100%;font-size:var(--t-nota);font-weight:600;color:var(--tinta-2)}
+.f-linha input:not([type=checkbox]),.f-linha select,.f-ajustes input:not([type=checkbox]),.f-ajustes select{min-height:40px;padding:0 var(--e3);background:var(--papel);border:1px solid var(--fio-forte);border-radius:var(--canto);min-width:0}
+.f-linha input:not([type=checkbox]){flex:0 1 420px}.f-se{display:flex;align-items:center;gap:var(--e2);min-height:var(--alvo)}
+.f-linha [type=checkbox],.f-ajustes [type=checkbox]{width:18px;height:18px;accent-color:var(--tinta)}
+.f-visto{border-top:1px solid var(--fio);padding-top:var(--e4);max-width:760px}.f-visto>*+*{margin-top:var(--e3)}
+.f-uma{display:block}.f-uma .erro{display:block}.cam{overflow-wrap:anywhere}.f-tit{margin:var(--e5) 0 var(--e4)}.f-pag{margin-top:var(--e5)}
+.f-ajustes{display:grid;gap:var(--e2);max-width:560px;margin-bottom:var(--e6)}.f-ajustes label{font-weight:600;margin-top:var(--e3)}.f-ajustes label .nota{display:block;font-weight:400}
+.f-ajustes .marca-se{display:flex;align-items:center;gap:var(--e2)}.f-ajustes select[multiple]{padding:var(--e2)}
+.f-obra{display:grid;grid-template-columns:clamp(110px,18vw,220px) minmax(0,1fr);gap:var(--e6)}.f-obra .ficha{margin-top:var(--e4);max-width:64ch}.f-obra .ler{white-space:pre-line}
+.f-caps li{max-width:760px;align-items:center}.f-pagina{max-width:100%;margin:var(--e4) auto 0}
+/* A página da obra */
+.o-cab{display:flex;align-items:baseline;gap:var(--e4)}.o-cab .lk{margin-left:auto}
+.o-barra{position:sticky;top:0;z-index:2;background:var(--papel);min-height:44px;gap:var(--e1) var(--e5)}
+.o-cap{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:var(--e3);align-items:center;min-height:52px;border-bottom:1px solid var(--fio)}
+.o-cap input{width:18px;height:18px;accent-color:var(--tinta)}.o-cap .nota{display:block;overflow-wrap:anywhere}.o-n a,.o-n>span:first-child{font-weight:620}.o-n a{text-decoration:none}.o-n a:hover{text-decoration:underline;text-underline-offset:3px}
+.o-cap.lido .o-n a,.o-cap.lido .o-n>span:first-child{font-weight:450;color:var(--tinta-2)}.o-fontes{margin-top:var(--e6)}.f-guardar{margin-top:var(--e4)}
+/* Procurar, MangaUpdates e repetidas */
+.p-onde{margin-bottom:var(--e4)}.p-onde summary{cursor:pointer;min-height:var(--alvo);display:list-item;font-weight:600}.p-onde>div{display:flex;flex-wrap:wrap;gap:var(--e1) var(--e6)}.p-onde input{width:18px;height:18px;accent-color:var(--tinta)}
+.p-fonte .cab{flex-wrap:wrap}.p-como{align-items:baseline}
+.p-rep{border:0;border-top:1px solid var(--fio);padding:var(--e4) 0;margin:0;max-width:760px;display:grid;gap:var(--e2)}.p-uma{display:grid;grid-template-columns:18px 40px minmax(0,1fr);gap:var(--e3);align-items:center;min-height:52px;cursor:pointer}.p-uma input{width:18px;height:18px;accent-color:var(--tinta)}
+.o-abre{all:unset;cursor:pointer;font-weight:620;display:inline}.o-abre:hover{text-decoration:underline;text-underline-offset:3px}.o-abre:focus-visible{outline:2px solid currentColor;outline-offset:3px}.lido .o-abre{font-weight:450;color:var(--tinta-2)}
+.o-mais{margin-top:var(--e5)}#o-q{width:100%;min-height:40px;padding:0 var(--e3);background:var(--papel);border:1px solid var(--fio-forte);border-radius:var(--canto)}.o-ache li{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:var(--e3);align-items:center}
+.escolha a{display:inline-flex;align-items:center;min-height:var(--alvo);color:var(--tinta-2);font-weight:550;border-bottom:2px solid transparent;text-decoration:none}.escolha a:hover{color:var(--tinta)}.escolha a[aria-current]{color:var(--tinta);font-weight:700;border-color:var(--tinta)}
+.p-fonte h2 .ap{font-size:var(--t-nota);font-weight:450;margin-left:var(--e2)}
+/* Downloads */
+.b-um{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--e2) var(--e5);align-items:center;padding:var(--e2) 0;border-bottom:1px solid var(--fio)}.b-um>.fazer{gap:0 var(--e4);justify-content:flex-end}
+.b-um progress,.b-tarefa progress{appearance:none;display:block;width:100%;height:4px;border:0;margin-top:var(--e2);background:var(--fio)}.b-um progress::-webkit-progress-bar,.b-tarefa progress::-webkit-progress-bar{background:var(--fio)}.b-um progress::-webkit-progress-value,.b-tarefa progress::-webkit-progress-value{background:var(--tinta)}
+.b-tarefa{max-width:760px;border-top:1px solid var(--fio);padding-top:var(--e4)}.b-tem{white-space:nowrap}
+@media(max-width:640px){.b-um{grid-template-columns:minmax(0,1fr)}.b-um>.fazer{justify-content:flex-start}}

@@ -1,0 +1,43 @@
+/* ESTANTE 3: tokens. Um tema só troca as CORES; tamanho, letra e espaço são os mesmos nos dois.
+   Nomes dizem a função, não a cor. Regras e motivos em SISTEMA-DE-DESIGN.md */
+/* as letras vêm com a Estante (tela/letras, licença aberta OFL): nada é pedido à internet */
+@font-face{font-family:"Archivo";src:url(/tela/letras/Archivo.ttf) format("truetype");font-weight:100 900;font-stretch:62% 125%;font-display:block}
+@font-face{font-family:"Literata";src:url(/tela/letras/Literata.ttf) format("truetype");font-weight:200 900;font-display:block}
+@font-face{font-family:"Literata";src:url(/tela/letras/Literata-Italico.ttf) format("truetype");font-weight:200 900;font-style:italic;font-display:block}
+:root{
+  /* letra: Archivo (títulos e interface, largura variável) + Literata (o que se lê com calma: sinopse, letra de música, frase) */
+  --f-ui:"Archivo","Bahnschrift","Segoe UI Variable Text","Segoe UI",sans-serif;
+  --f-ler:"Literata","Sitka Text",Georgia,serif;
+  /* sete tamanhos e nenhum a mais */
+  --t-nota:13px; --t-base:15px; --t-meio:18px; --t-sub:22px; --t-tit:28px; --t-pag:38px; --t-capa:clamp(38px,4.1vw,58px);
+  /* passo de 4 */
+  --e1:4px;--e2:8px;--e3:12px;--e4:16px;--e5:24px;--e6:32px;--e7:48px;--e8:72px;
+  --margem:clamp(16px,3.4vw,56px); --alvo:40px; --canto:2px;
+  --rapido:.12s; --calmo:.24s; --curva:cubic-bezier(.2,.7,.2,1);
+}
+/* CLARO, Editorial: papel e carvão */
+:root,[data-tema=claro]{
+  color-scheme:light;
+  --papel:#f3f0e7; --papel-2:#e8e4d8; --papel-3:#d9d4c5;
+  --tinta:#1f1e1b; --tinta-2:#57534a; --fio:#cdc7b8; --fio-forte:#847e70;
+  --marca:#f7d63c; --na-marca:#1f1e1b;
+  --erro:#a12a1d; --certo:#2a6543; --foco:#1f1e1b;
+  --veu:rgba(31,30,27,.5);
+  /* cor da obra: só matiz (--h) e força (--c) vêm da imagem; a claridade é nossa, e é ela que garante a leitura */
+  --l-ob:.865; --l-ob2:.78; --l-obt:.26; --l-obt2:.36; --cmax:.045;
+}
+/* ESCURO, Arquivo: carvão frio, texto de papel, as imagens são a luz da sala */
+[data-tema=escuro]{
+  color-scheme:dark;
+  --papel:#17181a; --papel-2:#202224; --papel-3:#2d3033;
+  --tinta:#ece9e0; --tinta-2:#aba89f; --fio:#34373a; --fio-forte:#7d8082;
+  --marca:#e9cb3f; --na-marca:#17181a;
+  --erro:#ff9c8c; --certo:#8fd0a8; --foco:#e9cb3f;
+  --veu:rgba(0,0,0,.62);
+  --l-ob:.285; --l-ob2:.37; --l-obt:.95; --l-obt2:.83; --cmax:.045;
+}
+.obra{ /* superfície com a cor da obra. Usar só em: abertura de uma obra, sala de música, capa sem imagem */
+  --ob:oklch(var(--l-ob) min(var(--c),var(--cmax)) var(--h)); --ob2:oklch(var(--l-ob2) min(var(--c),var(--cmax)) var(--h));
+  --ob-t:oklch(var(--l-obt) min(var(--c),.05) var(--h)); --ob-t2:oklch(var(--l-obt2) min(var(--c),.05) var(--h));
+  background:var(--ob); color:var(--ob-t);
+}

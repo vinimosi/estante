@@ -1,12 +1,12 @@
 // Estante - Leitura: fica no navegador e avisa a Estante (no seu computador) qual capítulo você abriu.
 // Só conversa com a Estante em 127.0.0.1. Nada vai para a internet.
-const ESTANTE = 'http://127.0.0.1:8765';
+const BASE = 'http://127.0.0.1:8766';
 const NAVEGADOR = /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
 const VERSAO = chrome.runtime.getManifest().version;  // a Estante avisa quando a extensão da pasta é mais nova
 
 // Regras usadas até a Estante mandar as dela (são as mesmas que vêm com a Estante).
 const PADRAO = [
-  {chave: 'comix', nome: 'Comix', dominio: 'comix.to', antigos: ['comix.ws'],
+  {chave: 'comix', nome: 'Comix', dominio: 'comix.ws', antigos: ['comix.to'],
    capitulo: '^/title/(?<slug>[^/]+)/\\d+-chapter-(?<num>\\d+(?:\\.\\d+)?)', serie: '^/title/(?<slug>[^/]+?)/?$',
    lista: {endereco: '/user?tab=titles', caminho: '^/user/?$', parametro: 'tab=titles', cartao: "a.card[href^='/title/']",
            titulo: '.card__title', capitulos: '.card__ch', proxima: "button[aria-label='Next page']", pagina_ativa: '.npager__num.is-active'},
@@ -26,16 +26,35 @@ const GENERICO = '(?:chapter|chapitre|capitulo|cap[ií]tulo|episode|ch)[-_/ ]?(?
 let corrente = Promise.resolve();
 const emOrdem = fn => (corrente = corrente.then(fn, fn));
 
-async function pegarSites() {
+// quem vem da Estante 2 pode ter leituras que ela não chegou a receber: passam para a 3, uma vez só. Se a 3 já respondeu a esta
+// extensão, ela tem a fila dela, e a da 2 é repetida
+const herdar = () => emOrdem(async () => {
+  const v = await chrome.storage.local.get(['fila', 'listas', 'fila3', 'listas3', 'vistas']);
+  if (!(v.vistas || {})[BASE]) {
+    const tem = v.fila3 || [], igual = (a, b) => a.url === b.url && a.quando === b.quando;
+    if (v.fila) await chrome.storage.local.set({fila3: [...v.fila.filter(a => !tem.some(b => igual(a, b))), ...tem].slice(-500)});
+    if (v.listas && !v.listas3) await chrome.storage.local.set({listas3: v.listas});
+  }
+  await chrome.storage.local.remove(['fila', 'listas', 'regrasDe', 'vistas']);
+});
+herdar();
+
+// pergunta com POST: só assim o navegador diz qual extensão é, e a Estante recusa as outras
+const JEITO = {method: 'POST', headers: {'X-Estante-Extensao': '1'}, cache: 'no-store'};
+async function perguntar(caminho) {
   try {
-    const r = await fetch(ESTANTE + '/api/leitura/sites?v=' + VERSAO + '&nav=' + NAVEGADOR, {cache: 'no-store'});
-    if (r.ok) {
-      const j = await r.json();
-      await chrome.storage.local.set({sites: j.sites, generico: j.generico, bases: j.bases || {}, estanteVista: Date.now()});
-      return j.sites;
-    }
-  } catch (e) { /* Estante fechada: usa o que já sabe */ }
-  const v = await chrome.storage.local.get(['sites']);
+    const r = await fetch(BASE + caminho, JEITO);
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; /* fechada */ }
+}
+
+async function pegarSites() {
+  const j = await perguntar('/api/leitura/sites?v=' + VERSAO + '&nav=' + NAVEGADOR);
+  if (j) {
+    await chrome.storage.local.set({sites: j.sites, bases: j.bases || {}, generico: j.generico, estanteVista: Date.now()});
+    return j.sites;
+  }
+  const v = await chrome.storage.local.get(['sites']);  // Estante fechada: usa o que já sabe
   if (!v.sites) await chrome.storage.local.set({sites: PADRAO, generico: GENERICO});
   return v.sites || PADRAO;
 }
@@ -64,48 +83,52 @@ async function registrarScripts() {
 }
 
 function enviar(dados) {
+  const quando = Date.now();
   return emOrdem(async () => {
-    let {fila = []} = await chrome.storage.local.get('fila');
+    let {fila3: fila = []} = await chrome.storage.local.get('fila3');
     // posição dentro do capítulo: só a mais recente importa
     if (dados.posicao || dados.terminou) fila = fila.filter(x => !(x.url === dados.url && (x.posicao || x.terminou) && !x.lendo));
-    fila.push({...dados, quando: Date.now()});
-    await chrome.storage.local.set({fila: fila.slice(-500)});
+    fila.push({...dados, quando});
+    await chrome.storage.local.set({fila3: fila.slice(-500)});
   }).then(esvaziar);
 }
 
-function esvaziar() {
-  return emOrdem(async () => {
-    const {fila = []} = await chrome.storage.local.get('fila');
-    if (!fila.length) return {pendentes: 0};
-    const ficam = [];  // a Estante não conseguiu guardar agora: tenta de novo na próxima vez
-    let ultimo = null, i = 0;
-    for (; i < fila.length; i++) {
-      const item = fila[i];
-      try {
-        const r = await fetch(ESTANTE + '/api/leitura/progresso', {
-          method: 'POST', headers: {'Content-Type': 'application/json', 'X-Estante-Extensao': '1', 'X-Estante-Navegador': NAVEGADOR, 'X-Estante-Versao': VERSAO},
-          body: JSON.stringify(item),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok && j.ok && j.capitulo) ultimo = {...j, quando: item.quando};
-        // só sai da fila o que a Estante guardou (ok) ou o que ela não entende (400). Com um arquivo de dados estragado
-        // (409) ou outro programa respondendo no lugar dela, o capítulo espera.
-        if (!(r.ok && j.ok) && r.status !== 400) ficam.push(item);
-      } catch (e) {
-        break;  // Estante fechada: o resto fica guardado e vai quando ela abrir
-      }
-      // grava a cada capítulo entregue: se o navegador ou a Estante fechar no meio, a entrega continua daqui, sem repetir
-      await chrome.storage.local.set({fila: [...ficam, ...fila.slice(i + 1)], ...(ultimo ? {ultimo} : {})});
+const esvaziar = () => emOrdem(async () => {
+  const r = await entregar();
+  if (r.ultimo) await chrome.storage.local.set({ultimo: r.ultimo});
+  return r;
+});
+async function entregar() {
+  const {fila3: fila = []} = await chrome.storage.local.get('fila3');
+  if (!fila.length) return {pendentes: 0};
+  const ficam = [];  // a Estante não conseguiu guardar agora: tenta de novo na próxima vez
+  let ultimo = null, i = 0;
+  for (; i < fila.length; i++) {
+    const item = fila[i];
+    try {
+      const r = await fetch(BASE + '/api/leitura/progresso', {
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Estante-Extensao': '1', 'X-Estante-Navegador': NAVEGADOR, 'X-Estante-Versao': VERSAO},
+        body: JSON.stringify(item),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok && j.capitulo) ultimo = {...j, quando: item.quando};
+      // só sai da fila o que a Estante guardou (ok) ou o que ela não entende (400). Com um arquivo de dados estragado
+      // (409) ou outro programa respondendo no lugar dela, o capítulo espera.
+      if (!(r.ok && j.ok) && r.status !== 400) ficam.push(item);
+    } catch (e) {
+      break;  // Estante fechada: o resto fica guardado e vai quando ela abrir
     }
-    return {pendentes: ficam.length + fila.length - i, ultimo};
-  });
+    // grava a cada capítulo entregue: se o navegador ou a Estante fechar no meio, a entrega continua daqui, sem repetir
+    await chrome.storage.local.set({fila3: [...ficam, ...fila.slice(i + 1)]});
+  }
+  return {pendentes: ficam.length + fila.length - i, ultimo};
 }
 
 // ---------------------------------------------------------------- a sua lista num site (Comix: Followed Titles)
 // Cada página da lista vai para a Estante, que liga as séries ao endereço delas no site. Com a Estante fechada,
 // as páginas ficam guardadas e vão quando ela abrir.
 async function postarLista(dados) {
-  const r = await fetch(ESTANTE + '/api/leitura/lista-site', {
+  const r = await fetch(BASE + '/api/leitura/lista-site', {
     method: 'POST', headers: {'Content-Type': 'application/json', 'X-Estante-Extensao': '1'}, body: JSON.stringify(dados),
   });
   if (!r.ok) throw new Error('Estante respondeu ' + r.status);
@@ -114,26 +137,23 @@ async function postarLista(dados) {
 function enviarLista(dados) {
   return emOrdem(async () => {
     try { return await postarLista(dados); } catch (e) { /* Estante fechada: guarda */ }
-    const {listas = []} = await chrome.storage.local.get('listas');
-    listas.push(dados);
-    await chrome.storage.local.set({listas: listas.slice(-80)});
+    const {listas3: listas = []} = await chrome.storage.local.get('listas3');
+    await chrome.storage.local.set({listas3: [...listas, dados].slice(-80)});
     return {guardada: true};
   });
 }
 function esvaziarListas() {
   return emOrdem(async () => {
-    const {listas = []} = await chrome.storage.local.get('listas');
+    const {listas3: listas = []} = await chrome.storage.local.get('listas3');
     if (!listas.length) return;
-    const resto = [];
-    for (let i = 0; i < listas.length; i++) {
-      try { await postarLista(listas[i]); } catch (e) { resto.push(...listas.slice(i)); break; }
-    }
-    await chrome.storage.local.set({listas: resto});
+    let i = 0;
+    try { for (; i < listas.length; i++) await postarLista(listas[i]); } catch (e) { /* fechada: o resto espera */ }
+    await chrome.storage.local.set({listas3: listas.slice(i)});
   });
 }
 
 // ---------------------------------------------------------------- como o Mihon: olha os sites de tempos em tempos
-// A cada 3 horas, pega na Estante a lista de séries e olha devagar (5 por minuto, com pausas) a página de cada uma
+// A cada 12 horas, pega na Estante a lista de séries e olha devagar (5 por minuto, com pausas) a página de cada uma
 // nos sites onde você lê, para saber em que site cada capítulo novo saiu primeiro. Usa o seu próprio navegador,
 // então funciona mesmo com a proteção dos sites. Se um site pedir verificação, ele é pulado até a próxima volta.
 const INTERVALO_VERIF = 12 * 3600e3;  // a volta completa ficou mais espaçada: as novidades vêm das páginas de atualizações
@@ -200,12 +220,9 @@ async function verificarSites() {
     let {verif = null, ultimaVerif = 0, sites = []} = await chrome.storage.local.get(['verif', 'ultimaVerif', 'sites']);
     if (!verif || !verif.lista.length) {
       if (agora - ultimaVerif < INTERVALO_VERIF) return;
-      try {
-        const r = await fetch(ESTANTE + '/api/leitura/para-verificar', {cache: 'no-store'});
-        if (!r.ok) return;
-        verif = {lista: await r.json(), bloqueados: [], total: 0};
-        verif.total = verif.lista.length;
-      } catch (e) { return; }  // Estante fechada: tenta no próximo minuto
+      const lista = await perguntar('/api/leitura/para-verificar');
+      if (!lista) return;  // Estante fechada: tenta no próximo minuto
+      verif = {lista, bloqueados: [], total: lista.length};
       await chrome.storage.local.set({ultimaVerif: agora});
     }
     const regras = Object.fromEntries(sites.map(s => [s.chave, s]));
@@ -235,10 +252,8 @@ const INTERVALO_ATUALIZACOES = 15 * 60e3;
 let olhandoAtualizacoes = false;
 
 async function pegarMinhas() {
-  try {
-    const r = await fetch(ESTANTE + '/api/leitura/minhas', {cache: 'no-store'});
-    if (r.ok) await chrome.storage.local.set({minhas: await r.json(), minhasEm: Date.now()});
-  } catch (e) { /* Estante fechada: segue com a lista guardada */ }
+  const minhas = await perguntar('/api/leitura/minhas');
+  if (minhas) await chrome.storage.local.set({minhas, minhasEm: Date.now()});  // com a Estante fechada, segue com a lista guardada
 }
 
 // itens de uma página de atualizações: {slug, bloco, codigo, n, url}
@@ -394,25 +409,19 @@ chrome.permissions.onAdded.addListener(() => registrarScripts());
 chrome.permissions.onRemoved.addListener(() => registrarScripts());
 
 chrome.runtime.onMessage.addListener((msg, sender, responder) => {
-  if (msg && msg.tipo === 'ping') {  // você está lendo dentro da janela da Estante: ela não deve se fechar
-    fetch(ESTANTE + '/api/ping', {method: 'POST'}).catch(() => {}); return false;
-  }
   if (msg && msg.tipo === 'posicao') {  // onde você parou neste capítulo
-    fetch(ESTANTE + '/api/leitura/posicao?url=' + encodeURIComponent(msg.url), {cache: 'no-store'})
-      .then(r => r.json()).then(responder, () => responder({}));
+    perguntar('/api/leitura/posicao?url=' + encodeURIComponent(msg.url)).then(r => responder(r || {}), () => responder({}));
     return true;
   }
   if (msg && msg.tipo === 'pagina') { enviar(msg.dados).then(responder, () => responder({})); return true; }
   if (msg && msg.tipo === 'lista') { enviarLista(msg.dados).then(responder, () => responder({})); return true; }
   // ligar as séries "Sem site": a lista do que procurar e os resultados de cada busca (só com a Estante aberta)
   if (msg && msg.tipo === 'para-buscar') {
-    fetch(ESTANTE + '/api/leitura/para-buscar?site=' + encodeURIComponent(msg.site), {cache: 'no-store', headers: {'X-Estante-Extensao': '1'}})
-      .then(r => r.json()).then(responder, () => responder({erro: true}));
+    perguntar('/api/leitura/para-buscar?site=' + encodeURIComponent(msg.site)).then(r => responder(r || {erro: true}), () => responder({erro: true}));
     return true;
   }
   if (msg && msg.tipo === 'busca') {
-    fetch(ESTANTE + '/api/leitura/busca-site', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Estante-Extensao': '1'},
-                                               body: JSON.stringify(msg.dados)})
+    fetch(BASE + '/api/leitura/busca-site', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Estante-Extensao': '1'}, body: JSON.stringify(msg.dados)})
       .then(r => r.status === 404 ? {ligada: false, sumiu: true} : r.json())  // a série foi apagada: segue para a próxima
       .then(responder, () => responder({erro: true}));
     return true;

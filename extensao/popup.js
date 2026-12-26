@@ -11,11 +11,11 @@ function quando(ms) {
 
 async function mostrar() {
   const r = await chrome.runtime.sendMessage({tipo: 'atualizar'}).catch(() => ({}));
-  const v = await chrome.storage.local.get(['fila', 'ultimo', 'faltando', 'sites', 'estanteVista', 'verif', 'ultimaVerif', 'ultimasAtualizacoes', 'minhas', 'avisados']);
+  const v = await chrome.storage.local.get(['fila3', 'ultimo', 'faltando', 'sites', 'estanteVista', 'verif', 'ultimaVerif', 'ultimasAtualizacoes', 'minhas', 'avisados']);
   const aberta = v.estanteVista && Date.now() - v.estanteVista < 15000;
   $('st').className = 'st ' + (aberta ? 'ok' : 'off');
   $('stTxt').textContent = aberta ? 'Conectada à Estante' : 'A Estante está fechada';
-  const fila = (v.fila || []).length;
+  const fila = (v.fila3 || []).length;
   let html = '';
   if (v.ultimo) html += `Último registrado: <b>${esc(v.ultimo.nome || '')}</b>, capítulo ${esc(v.ultimo.capitulo)} <span class="dim">(${quando(v.ultimo.quando || Date.now())})</span>`;
   else html += 'Abra um capítulo num dos seus sites de leitura e ele aparece aqui.';
@@ -52,7 +52,7 @@ async function diagnosticar(tab) {
   const site = sites.find(s => [s.dominio, ...(s.antigos || [])].some(d => d && (host === d || host.endsWith('.' + d))));
   const detalhes = ['Estante · Leitura ' + chrome.runtime.getManifest().version, 'Endereço: ' + url.href];
   if (!site) {
-    return {texto: `${esc(host)} não está na sua lista de sites. Para a Estante marcar o que você lê aqui, acrescente o site na Estante, em Configurações › Leitura.`,
+    return {texto: `${esc(host)} não está na sua lista de sites. Para a Estante marcar o que você lê aqui, acrescente o site na Estante (na Estante 3, em Leitura › Fontes; na 2, em Configurações › Leitura).`,
             detalhes: [...detalhes, 'Resultado: site fora da lista'].join('\n')};
   }
   const autorizado = await chrome.permissions.contains({origins: [`*://${url.hostname}/*`]}).catch(() => false);

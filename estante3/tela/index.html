@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR" data-escolha="sistema">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estante 3</title>
+<script src="/tela/js/tema.js"></script>
+<link rel="icon" href="/tela/icone.svg">
+<link rel="stylesheet" href="/tela/css/tokens.css"><link rel="stylesheet" href="/tela/css/estante.css"><link rel="stylesheet" href="/tela/css/leitura.css"><link rel="stylesheet" href="/tela/css/biblioteca.css"><link rel="stylesheet" href="/tela/css/leitor.css"><link rel="stylesheet" href="/tela/css/conjunto.css">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">Estante</div>
+  <nav aria-label="Partes da Estante"></nav>
+  <button class="achar-b" data-achar aria-label="Achar na Estante"><svg class="lupa" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 4 4"/></svg><span>Achar na Estante</span><kbd>Ctrl K</kbd></button>
+  <a class="conf" href="#/ajustes">Ajustes</a>
+</header>
+<p class="faixa" id="sem-programa" role="alert" hidden>A Estante foi fechada. Abra de novo pelo atalho; esta janela volta sozinha.</p>
+<main tabindex="-1"></main>
+<footer class="pe-pag" aria-label="Tocando agora" hidden></footer>
+<dialog id="achar" aria-label="Achar na Estante"><input type="text" role="combobox" aria-expanded="true" aria-controls="res" placeholder="Jogo, obra ou música" aria-label="O que você procura" autocomplete="off" spellcheck="false"><div class="res" id="res" role="listbox" aria-label="Resultados"></div><p class="so-leitor" id="conta" role="status"></p></dialog>
+<dialog id="folha" class="folha" aria-labelledby="folha-t"></dialog>
+<div id="tv" data-tema="escuro" role="dialog" aria-label="Modo TV" hidden></div>
+<div id="leitor"></div>
+<div aria-live="polite" id="avisos"></div>
+<noscript>A Estante precisa de JavaScript para funcionar.</noscript>
+<script type="module" src="/tela/js/estante.js"></script>
+</body></html>

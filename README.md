@@ -1,48 +1,63 @@
 # Estante
 
-Um lugar só para o que você joga e lê, no Windows.
+Organizador local para Windows que reúne em um só lugar os seus **Jogos**, **Leitura** (mangás, manhwas, HQs e arquivos locais) e **Música**.
 
-- **Jogos**: os jogos da Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net e Xbox entram sozinhos, junto com os que não vêm de loja (escaneando a pasta onde ficam). Tempo jogado, coleções, capas, versão nova de jogos de fora das lojas, estatísticas e modo TV com controle.
-- **Leitura**: mangás, manhwas e HQs que você lê nos sites, com o capítulo onde parou, aviso de capítulo novo, ligação com a sua conta do MangaUpdates, leitor de quadrinhos do PC e capítulos baixados para ler sem internet.
-- **Tocando agora**: o que toca no Spotify, no YouTube ou no YouTube Music, com a letra.
+Tudo roda localmente no seu computador (`127.0.0.1:8766`), sem servidor próprio, sem telemetria e sem conta obrigatória.
 
-A Estante roda só no seu computador. Ela não tem conta, não guarda senhas e não manda os seus dados para ninguém.
+## O que tem na Estante
 
-## Instalar
+- **Jogos:** lê automaticamente (somente leitura) jogos instalados da Steam, Epic, GOG, EA, Ubisoft, Battle.net e Xbox, acompanha pastas locais, registra tempo jogado e sessões, busca capas/metadados e integra nativamente o **[Impulse](https://github.com/tweak-for-me/impulse)** (com atualização automática) para trainers e tabelas do Cheat Engine.
+- **Leitura:** biblioteca completa com leitor próprio (tira longa, página única ou dupla), downloads em CBZ, arquivos locais (pastas, CBZ, CBR, 7z e PDF), sincronização bidirecional com MangaUpdates e MyAnimeList, extensão de navegador (Manifest V3), **motor de extensões compatível com Mihon** rodando isolado em AppContainer + Job Object no Windows (`motor/`) e **WebView2 nativo** manual com sessões protegidas por DPAPI.
+- **Música:** acompanha o que está tocando no Windows (WinRT), busca letras (LRCLIB / Genius) e metadados de discos (MusicBrainz) e mantém histórico local.
+- **Modo TV, Hoje, Arquivo e Busca global (`Ctrl+K`)** em interface web leve com tema claro/escuro.
 
-1. Baixe o **Instalar-Estante.exe** da [versão mais nova](../../releases/latest).
-2. Abra o arquivo. Como a Estante não tem assinatura digital paga, o Windows mostra o aviso **"O Windows protegeu o computador"**. Clique em **Mais informações** e depois em **Executar assim mesmo**. Se o navegador avisar que o arquivo "não é baixado com frequência", escolha manter o arquivo.
-3. Confirme. A Estante vai para a sua pasta de usuário (sem pedir senha de administrador), ganha um atalho na área de trabalho e no menu Iniciar e já abre.
+## Estrutura do repositório
 
-Não precisa instalar Python nem mais nada: tudo o que ela usa vem dentro do instalador.
+- `Estante3.pyw` — ponto de entrada desktop (servidor local, janela app e ícone na bandeja).
+- `estante3/` — backend Python (Flask, SQLite, Pillow, psutil, pystray, WinRT, DPAPI), host nativo WebView2 (`estante3/leitura/webview2/`) e frontend SPA (`estante3/tela/`).
+- `motor/` — motor de extensões em Kotlin/JVM 21 compatível com o contrato Mihon (`extensionLib 1.6`), compilado com `motor/montar.py`.
+- `extensao/` — extensão Manifest V3 para Edge/Chrome para sincronizar leitura feita diretamente no navegador.
+- `empacotar/` — scripts de empacotamento portátil e instalador Windows (`instalador.cs`).
+- `testes/` — suíte automatizada completa (`python testes/todos.py`).
 
-Para atualizar, não precisa fazer nada: uma vez por dia a Estante olha se saiu versão nova e mostra o botão **Atualizar**. Ela baixa, fecha, troca o programa e abre de novo, esperando antes se algum jogo estiver aberto. Seus dados continuam iguais.
+## Como executar em desenvolvimento
 
-## A extensão do navegador (para a Leitura)
+```powershell
+# Isolar dos dados reais (opcional, recomendado em desenvolvimento)
+$env:ESTANTE3_DATA = "$env:TEMP\estante-dev"
+python Estante3.pyw
+```
 
-A extensão marca sozinha os capítulos que você abre nos sites. Ela vem junto com a Estante:
+### Compilar o Motor Kotlin
 
-1. No Edge, abra `edge://extensions` (no Chrome, `chrome://extensions`).
-2. Ligue o **Modo de desenvolvedor**.
-3. Clique em **Carregar sem pacote** (no Chrome, **Carregar sem compactação**) e escolha a pasta `%LOCALAPPDATA%\Programs\Estante\app\extensao`.
+```powershell
+python motor/montar.py
+```
 
-Na Estante, em Leitura > Adicionar > Instalar a extensão, há o mesmo passo a passo e um botão que abre essa pasta. Quando a Estante for atualizada e trouxer uma extensão mais nova, ela avisa: é só clicar em **Recarregar** na página de extensões.
+### Rodar os testes
 
-## Onde ficam os dados
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+python testes/todos.py
+```
 
-Tudo o que é seu fica em `%APPDATA%\Estante`, separado do programa: atualizar ou desinstalar não apaga nada. A Estante guarda uma cópia de segurança por dia (Configurações > Geral).
+### Empacotar o instalador Windows
 
-Para desinstalar: Configurações do Windows > Aplicativos > Estante > Desinstalar.
+```powershell
+python empacotar/empacotar.py
+```
 
-## Rodar pelo código-fonte
+## Créditos e Licenças de Terceiros
 
-Com o Python 3 instalado (marcando "Add python.exe to PATH"), dê dois cliques em `Instalar.bat`. Ele instala os componentes, cria o atalho e abre a Estante. Rodando assim, a atualização automática só avisa que saiu versão nova.
+A Estante é distribuída sob a licença **MIT** ([LICENSE](LICENSE)).
+O projeto só existe graças aos projetos e bibliotecas abertas que o apoiam — veja a lista completa em [LICENCAS.md](LICENCAS.md):
 
-- Testes: `cd testes` e rode cada `testar_*.py` (precisam de `pip install flask psutil pillow playwright pystray` e `playwright install chromium`). Eles usam computadores, sites e serviços de mentira e nunca tocam nos seus dados.
-- Montar o instalador: `python empacotar/empacotar.py`. Sai em `dist/` o `Estante-<versão>.zip` (o que a atualização baixa) e o `Instalar-Estante.exe`.
+- **[Impulse](https://github.com/tweak-for-me/impulse)** (GPL-3.0) — cliente alternativo de trainers e tabelas do Cheat Engine, baixado sob demanda das releases oficiais e executado como processo separado.
+- **[Mihon](https://github.com/mihonapp/mihon)** (Apache-2.0) — contrato de extensões de leitura usado em `motor/src/contrato/`.
+- **Microsoft Edge WebView2 SDK** — janela WebView2 nativa isolada para verificação manual e login de fontes (`estante3/leitura/webview2/LICENSE-WebView2.txt`).
+- **Python** (PSF-2.0), **Flask / Werkzeug / Jinja2 / psutil** (BSD-3-Clause), **Pillow** (MIT-CMU), **pystray** (LGPL-3.0), **winrt** (MIT).
+- **Microsoft Build of OpenJDK** (GPL-2.0 com exceção Classpath), **Kotlin / kotlinx / OkHttp / Okio / zstd-kmp / RxJava** (Apache-2.0), **jsoup / Brotli / Injekt** (MIT).
+- **Archivo & Literata** (SIL OFL 1.1) — tipografia da interface.
+- **Serviços consultados:** Steam, GOG, SteamGridDB, MangaUpdates, MyAnimeList, WeebCentral, MusicBrainz, LRCLIB e Genius.
 
-O uso completo está explicado no [LEIA-ME.txt](LEIA-ME.txt).
-
-## Licença
-
-[MIT](LICENSE).
+Detalhes de privacidade em [PRIVACIDADE.md](PRIVACIDADE.md).

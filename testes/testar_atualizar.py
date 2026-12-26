@@ -1,205 +1,213 @@
-"""Etapa 12, atualização automática: ver no GitHub (de mentira) se saiu versão nova, baixar, conferir, esperar o jogo
-fechar e trocar o programa numa instalação de mentira (o script de troca roda de verdade, numa pasta temporária).
-Rode: python3 testar_atualizar.py"""
-import os as _os
-import tempfile as _tf
-from pathlib import Path as _P
-_PROJ = str(_P(__file__).resolve().parent.parent)
-_SAIDA = _os.environ.get("ESTANTE_TESTES_SAIDA") or str(_P(_tf.gettempdir()) / "estante-testes")
+"""Versão nova e motor: um GitHub de mentira, uma instalação de mentira numa pasta temporária, e a troca de verdade pelo PowerShell do Windows."""
 import hashlib
+import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import zipfile
-from pathlib import Path
 
-S = Path(_SAIDA)
-T = S / "atualizar"
-shutil.rmtree(T, ignore_errors=True)
-T.mkdir(parents=True)
-os.environ["ESTANTE_DATA"] = str(T / "dados")
-sys.path.insert(0, _PROJ)
-sys.path.insert(0, os.path.dirname(__file__))
-import sem_janelas  # noqa: E402,F401  (nada abre de verdade no Windows)
-import app  # noqa: E402
-import atualizar as atu  # noqa: E402
-import lojas  # noqa: E402
-
-for loja in lojas.LEITORES:
-    lojas.LEITORES[loja] = lambda *a, **k: {"encontrada": False, "jogos": []}
-c = app.app.test_client()
-ok = 0
+from apoio import PROGRAMA, RAIZ, check, esperar, fim, montar_antiga
+from estante3.nucleo import assinatura as S
+from estante3.nucleo import atualizar as A
+from estante3.nucleo import conversao
+from estante3.servidor import criar
 
 
-def check(cond, msg):
-    global ok
-    if not cond:
-        print("FALHOU:", msg)
-        raise SystemExit(1)
-    ok += 1
-    print("  ok -", msg)
-
-
-def zip_versao(v, extra=None):
+def zipe(d):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
-        z.writestr("app/Estante.pyw", "# nova\n")
-        z.writestr("app/VERSAO.txt", v)
-        z.writestr("python/pythonw.exe", "exe novo")
-        for nome, conteudo in (extra or {}).items():
-            z.writestr(nome, conteudo)
+        for k, v in d.items():
+            z.writestr(k, v)
     return b.getvalue()
 
 
-GITHUB = {"tag": "v99.0.0", "zip": zip_versao("99.0.0"), "digest": True}
+sha = lambda b: hashlib.sha256(b).hexdigest()
+motor = lambda v: zipe({"motor/VERSAO.txt": v, "motor/java/bin/java.exe": "java " + v, "motor/motor/motor.jar": "jar"})
+info = lambda v, b: json.dumps({"versao": v, "url": "https://github.com/motor.zip", "sha256": sha(b), "bytes": len(b)})
+M1, M2 = motor("m1"), motor("m2")
+versao = lambda m, extra={}: zipe({"app/Estante3.pyw": "# nova", "app/VERSAO.txt": "99.0.0", "app/motor.json": m, "python/pythonw.exe": "py novo", **extra})
+REDE, CAIU, pedidos = {}, [False], []
 
 
-def api_falsa(url):
-    check(url == f"https://api.github.com/repos/{atu.REPOSITORIO}/releases/latest", "(pergunta ao repositório certo)") if not hasattr(api_falsa, "vista") else None
-    api_falsa.vista = True
-    dados = GITHUB["zip"]
-    return {"tag_name": GITHUB["tag"], "body": "Novidades da versão.", "html_url": "https://github.com/x/estante/releases/tag/" + GITHUB["tag"],
-            "assets": [{"name": "Instalar-Estante.exe", "browser_download_url": "https://exemplo/Instalar-Estante.exe", "size": 9},
-                       {"name": f"Estante-{GITHUB['tag'][1:]}.zip", "browser_download_url": "https://exemplo/nova.zip", "size": len(dados),
-                        "digest": ("sha256:" + hashlib.sha256(dados).hexdigest()) if GITHUB["digest"] else None}]}
+def rede(url, prazo=30):
+    pedidos.append(url)
+    if CAIU[0]:
+        raise OSError("sem internet")
+    return io.BytesIO(REDE[url])
 
 
-def baixar_falso(url, destino, progresso=None):
-    Path(destino).write_bytes(GITHUB["zip"])
-    if progresso:
-        progresso(1.0)
+A_abrir, A.abrir = A.abrir, rede
+A_CHAVE, (MINHA, A.CHAVE) = A.CHAVE, S.criar()
 
 
-atu._get_json = api_falsa
-atu._baixar = baixar_falso
+def publica(tag, z, digest=None, assina=lambda *a: S.assinar(MINHA, *a)):
+    REDE["https://github.com/nova.zip"] = z
+    digest = digest if digest is not None else "sha256:" + sha(z)
+    a = assina(tag[1:], digest.removeprefix("sha256:"), len(z))
+    REDE["https://github.com/nova.assinatura"] = (a or "").encode() + b"\n"
+    REDE[f"https://api.github.com/repos/{A.REPOSITORIO}/releases/latest"] = json.dumps({"tag_name": tag, "body": "Notas <b>", "assets": [
+        {"name": "Instalar-Estante-3.exe", "browser_download_url": "https://x/i.exe"}, {"name": f"Estante-Motor-{tag}.zip", "browser_download_url": "https://x/m.zip"},
+        {"name": f"Estante-{tag[1:]}.zip", "browser_download_url": "https://github.com/nova.zip", "size": len(z), "digest": digest}] + (
+        [{"name": f"Estante-{tag[1:]}.zip.assinatura", "browser_download_url": "https://github.com/nova.assinatura"}] if a else [])}).encode()
 
-print("Versão nova no GitHub")
-check(atu.versao_tupla("v2.10.1") > atu.versao_tupla("2.9.9") > atu.versao_tupla("2.0.0") and atu.versao_tupla("2.0") < atu.versao_tupla("2.0.1"),
-      "as versões são comparadas como números (2.10 é depois de 2.9)")
-r = c.post("/api/atualizacao/verificar").get_json()
-check(r["nova"]["versao"] == "99.0.0" and r["nova"]["url"] == "https://exemplo/nova.zip" and r["versao"] == atu.VERSAO,
-      "achou a 99.0.0 e o arquivo certo (o zip, não o instalador)")
-check(app.get_cfg()["atualizacao"]["ultima"] > time.time() - 5, "anota quando olhou (para olhar de novo só no dia seguinte)")
-GITHUB["tag"] = "v" + atu.VERSAO
-check(c.post("/api/atualizacao/verificar").get_json()["nova"] is None, "a mesma versão que você tem não conta como nova")
-GITHUB["tag"] = "v99.0.0"
-c.post("/api/atualizacao/verificar")
-r = c.post("/api/atualizacao/instalar")
-check(r.status_code == 400 and "código-fonte" in r.get_json()["error"], "rodando pelo código-fonte, não troca nada sozinha")
 
-print("Baixar e preparar")
-inst = T / "Programs" / "Estante"
-(inst / "app").mkdir(parents=True)
-(inst / "python").mkdir()
-(inst / "app" / "Estante.pyw").write_text("# velha\n")
-(inst / "app" / "VERSAO.txt").write_text(atu.VERSAO)
-(inst / "python" / "pythonw.exe").write_text("exe velho")
-atu.INSTALACAO, atu.BASE = inst, inst / "app"
-check(atu.instalada(), "reconhece a Estante instalada (app e python lado a lado)")
-nova = atu.situacao()["nova"]
-pasta = atu.preparar(nova)
-check((pasta / "app" / "Estante.pyw").read_text() == "# nova\n" and (pasta / "python" / "pythonw.exe").exists(), "baixa e deixa a versão nova pronta ao lado")
-GITHUB["digest"] = True
-nova_errada = dict(nova, sha256="0" * 64)
+velha, nova = montar_antiga(series=5), RAIZ / "nova"
+conversao.trazer(velha, nova)
+app = criar(nova, velha)
+est, cl = app.estante, app.test_client()
+B = "http://127.0.0.1:8766"
+manda = lambda c: cl.post("/api/atualizacao" + c, headers={"X-Estante": "1"}, base_url=B)
+ve = lambda: cl.get("/api/atualizacao", base_url=B).json
+at = est.atualizacao
+parou = lambda: esperar(lambda: not at.agora)
+
+print("Saber da versão nova")
+check(A.tupla("v3.0.10") > A.tupla("3.0.9") > A.tupla("3.0.0") > A.tupla("3.0.0-etapa5") > A.tupla("2.2.3"), "3.0.10 vem depois da 3.0.9, e a de ensaio vem antes da pronta")
+publica("v99.0.0", versao(info("m1", M1)))
+r = manda("/ver").json
+check(r["nova"]["versao"] == "99.0.0" and "url" not in r["nova"], "achou a versão nova, pelo zip certo")
+publica("v2.2.3", versao(info("m1", M1)))
+check(manda("/ver").json["nova"] is None, "a Estante 2 publicada no mesmo lugar não conta como nova")
+publica("v99.0.0", versao(info("m1", M1)))
+manda("/ver")
+CAIU[0] = True
+check(manda("/ver").status_code == 409 and ve()["nova"]["versao"] == "99.0.0", "sem internet, diz isso e não esquece o que já sabia")
+CAIU[0] = False
+check(manda("").status_code == 409 and manda("/motor").status_code == 409, "pela pasta do código, não troca nada")
 try:
-    atu.preparar(nova_errada)
-    check(False, "arquivo que não confere com o publicado")
-except ValueError as e:
-    check("não confere" in str(e), "arquivo que não confere com o publicado é recusado")
-GITHUB["zip"] = zip_versao("99.0.0", {"../fora.txt": "x"})
-try:
-    atu.preparar(dict(nova, tamanho=len(GITHUB["zip"]), sha256=""))
-    check(False, "zip com caminho para fora")
-except ValueError:
-    check(not (inst / "fora.txt").exists(), "zip com algo fora do lugar é recusado, sem escrever nada fora")
-GITHUB["zip"] = zip_versao("99.0.0")
+    A_abrir("http://github.com/x")
+    check(False, "só https")
+except A.NaoDeu:
+    check(True, "endereço sem https é recusado")
 
-print("Esperar o jogo fechar")
-abertos, trocou, saiu = {"n": 2}, [], []
-atu.CTX["jogos_abertos"] = lambda: (abertos.update(n=abertos["n"] - 1) or abertos["n"] >= 0)
-atu.CTX["sair"] = lambda: saiu.append(True)
-abrir_troca = atu._abrir_troca
-atu._abrir_troca = lambda sem_abrir=False: trocou.append(True)
-espera = atu.time.sleep
-atu.time.sleep = lambda s: espera(min(s, 0.05))
-c.post("/api/atualizacao/verificar")
-r = c.post("/api/atualizacao/instalar")
-check(r.status_code == 200, "com a Estante instalada, o botão Atualizar começa")
-fim = time.time() + 10
-while time.time() < fim and not saiu:
-    espera(0.05)
-atu.time.sleep = espera
-check(abertos["n"] < 0 and trocou and saiu, "esperou os jogos fecharem, preparou, chamou a troca e fechou a Estante")
-check(not atu.situacao()["baixando"] and not atu.situacao()["erro"], "sem erro")
-
-print("A troca de verdade (script do PowerShell, numa pasta de mentira)")
-# outro Python faz o papel da Estante instalada: sem console (pythonw), com a pasta "app" como pasta de trabalho,
-# chama a troca do mesmo jeito que ela e fecha
-def versao_no_registro():
-    import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Estante") as k:
-            return winreg.QueryValueEx(k, "DisplayVersion")[0]
-    except OSError:
-        return None
+print("Uma instalação de mentira")
+L = RAIZ / "Programas é" / "Estante 3"
+for p, t in {"app/Estante3.pyw": "# velha", "app/VERSAO.txt": "3.0.0", "app/motor.json": info("m1", M1), "python/pythonw.exe": "py velho", "motor/VERSAO.txt": "m1", "motor/java/bin/java.exe": "java m1", "motor/motor/motor.jar": "jar"}.items():
+    (L / p).parent.mkdir(parents=True, exist_ok=True)
+    (L / p).write_text(t)
+A.APP, A.LUGAR, at.lugar = L / "app", L, L
+check(A.instalada() and ve()["instalada"], "ela se reconhece instalada")
+fechou, trocas = [], []
+at.sair = lambda: fechou.append(1)
+troca, at.abrir_troca = at.abrir_troca, lambda **k: trocas.append(1)
+est.jogos.sessoes.ids = lambda: {"j001"}
+check(manda("").status_code == 409, "com um jogo aberto, pede para fechar antes")
+est.jogos.sessoes.ids = lambda: set()
+est.trazendo = {"etapa": "x"}
+check(manda("").status_code == 409, "trazendo os dados, também espera")
+est.trazendo = None
 
 
-registro = versao_no_registro()
-estante = ("import os, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import atualizar as a; "
-           "a.INSTALACAO = Path(sys.argv[2]); a._abrir_troca(sem_abrir=True); os._exit(0)")
-pythonw = Path(sys.executable).with_name("pythonw.exe")
-r = subprocess.run([str(pythonw if pythonw.exists() else sys.executable), "-c", estante, _PROJ, str(inst)], cwd=inst / "app", timeout=60)
-check(r.returncode == 0, "a Estante só fecha depois de ver que a troca começou")
-fim = time.time() + 40
-while time.time() < fim and (inst / "atualizar.comecou").exists():
-    time.sleep(0.1)
-check((inst / "app" / "Estante.pyw").read_text() == "# nova\n" and (inst / "python" / "pythonw.exe").read_text() == "exe novo",
-      "o programa e o Python foram trocados pela versão nova")
-check((inst / "app-anterior" / "Estante.pyw").read_text() == "# velha\n" and (inst / "python-anterior").exists(),
-      "a versão anterior fica guardada")
-check(not (inst / "nova").exists() and "Estante atualizada." in (inst / "atualizacao.log").read_text("utf-8"), "e a pasta temporária some")
+def tenta(z, digest=None, motor_=None, **k):
+    """Publica, manda atualizar e devolve o erro (ou None)."""
+    publica("v99.0.0", z, digest, **k)
+    if motor_:
+        REDE["https://github.com/motor.zip"] = motor_
+    manda("/ver")
+    trocas.clear()
+    assert manda("").status_code == 202
+    parou()
+    return at.erro
 
-check(versao_no_registro() == registro, "e a troca de outra pasta não mexe no registro da Estante deste computador")
-Popen = subprocess.Popen
-atu.subprocess.Popen = lambda args, **k: Popen([sys.executable, "-c", "pass"], **k)  # o PowerShell que sai sem fazer nada
-try:
-    abrir_troca()
-    parou = False
-except RuntimeError as e:
-    parou = "Instalar-Estante.exe" in str(e)
-atu.subprocess.Popen = Popen
-check(parou, "se a troca não começar, a Estante continua aberta e explica o que fazer")
 
-print("Tela")
-atu.INSTALACAO, atu.BASE = Path(_PROJ).parent, Path(_PROJ)
-c.post("/api/atualizacao/verificar")
-from werkzeug.serving import make_server  # noqa: E402
-srv = make_server("127.0.0.1", 8787, app.app, threaded=True)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-from playwright.sync_api import sync_playwright  # noqa: E402
-OUT = S / "telas"
-OUT.mkdir(exist_ok=True)
-with sync_playwright() as p:
-    b = p.chromium.launch()
-    pg = b.new_page(viewport={"width": 1320, "height": 860})
-    erros = []
-    pg.on("pageerror", lambda e: erros.append(str(e)))
-    pg.goto("http://127.0.0.1:8787/")
-    pg.wait_for_selector("#avisoAtu.show")
-    t = pg.inner_text("#avisoAtu")
-    check("99.0.0" in t and "Ver no GitHub" in t, "aviso no alto: saiu a versão nova (pelo código-fonte, o botão leva ao GitHub)")
-    pg.screenshot(path=str(OUT / "atualizar_aviso.png"))
-    pg.click("#avisoAtu button:has-text('Depois')")
-    check(not pg.is_visible("#avisoAtu"), "“Depois” esconde o aviso")
-    pg.evaluate("openSettings('geral')")
-    pg.wait_for_selector("#atuCfg #atuVer")
-    check("99.0.0" in pg.inner_text("#atuCfg") and "github.com/" + atu.REPOSITORIO in pg.inner_text("#atuCfg"),
-          "a aba Geral mostra a versão nova e o endereço do repositório")
-    check(not erros, "sem erros na página: " + "; ".join(erros))
-    b.close()
-srv.shutdown()
-print(f"\nTudo certo: {ok} verificações.")
+print("Só vale assinada")
+n = len(pedidos)
+check("não veio assinada" in tenta(versao(info("m1", M1)), assina=lambda *a: None) and not trocas, "alguém entrou na conta do GitHub e publicou sem assinar: não troca")
+check("assinatura" in tenta(versao(info("m1", M1)), assina=lambda *a: S.assinar(S.criar()[0], *a)) and not trocas, "assinada com outra chave: não troca")
+check("assinatura" in tenta(versao(info("m1", M1)), assina=lambda v, *a: S.assinar(MINHA, "3.0.0", *a)) and not trocas, "um arquivo antigo, assinado, publicado como se fosse novo: não troca")
+check("assinatura" in tenta(versao(info("m1", M1)), assina=lambda v, h, n: S.assinar(MINHA, v, "0" * 64, n)) and not trocas, "a assinatura de outro arquivo: não troca")
+check("assinatura" in tenta(versao(info("m1", M1)), assina=lambda *a: "<html>") and not trocas and "https://github.com/nova.zip" not in pedidos[n:], "assinatura que não é assinatura: não troca. E em nenhum destes casos o arquivo chega a ser baixado")
+sys.path.insert(0, str(PROGRAMA / "empacotar"))
+import assinar  # noqa: E402
+
+assinar.CHAVE = A_CHAVE
+if assinar.ARQ.exists():
+    z = RAIZ / "x.zip"
+    z.write_bytes(b"oi")
+    check(len(assinar.assinar(z, "3.0.0", sha(b"oi")).read_text().strip()) == 128, "a chave guardada neste computador é a que o programa espera")
+
+print("Baixar e conferir")
+check(tenta(versao(info("m1", M1)), "sha256:" + "0" * 64) and not trocas, "arquivo diferente do publicado: não troca")
+check("impressão digital" in tenta(versao(info("m1", M1)), "") and not trocas, "publicação sem impressão digital: não troca")
+for ruim in ("../fora.txt", "app/../../fora.txt", "C:/fora.txt", "motor/x.txt", "app\\..\\..\\fora.txt"):
+    check(tenta(versao(info("m1", M1), {ruim: "x"})) and not trocas and not list(L.parent.glob("fora.txt")), f"{ruim}: fora do lugar, não troca")
+check(tenta(zipe({"app/x": "1"})) and not trocas, "versão incompleta: não troca")
+n = len(pedidos)
+check(tenta(versao(info("m1", M1))) is None and trocas and fechou and "https://github.com/motor.zip" not in pedidos[n:], "certa: prepara, troca e fecha, sem baixar de novo o motor que não mudou")
+check(tenta(versao(info("m2", M2)), motor_=M2 + b"x") and not trocas, "motor diferente do que a versão espera: não troca nada")
+check(tenta(versao(info("m2", M2)), motor_=M2) is None and (L / "nova/motor/VERSAO.txt").read_text() == "m2", "motor novo vem junto quando mudou")
+
+print("Trocar de verdade")
+
+
+def troca_ja(quebra=False):
+    """A troca acontece quando este outro processo, que faz o papel da Estante, fecha."""
+    cod = ("import sys, os; sys.path.insert(0, sys.argv[1]); from estante3.nucleo import atualizar as A; from types import SimpleNamespace as N;"
+           "a = A.Atualizacao(N(dados=None), sys.argv[2]); a.abrir_troca(sem_abrir=True); os._exit(0)")
+    preso = open(L / "motor/motor/motor.jar") if quebra else None
+    subprocess.run([sys.executable, "-c", cod, str(PROGRAMA), str(L)], check=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    ok = esperar(lambda: not (L / "atualizar.comecou").exists(), 45)
+    if preso:
+        preso.close()
+    return ok
+
+
+check(troca_ja(), "o PowerShell fez a troca depois que o programa fechou")
+le = lambda p: (L / p).read_text()
+check(le("app/Estante3.pyw") == "# nova" and le("python/pythonw.exe") == "py novo" and le("motor/VERSAO.txt") == "m2", "programa, Python e motor são os novos")
+check(le("app-anterior/Estante3.pyw") == "# velha" and le("motor-anterior/VERSAO.txt") == "m1" and not (L / "nova").exists(), "os de antes ficaram ao lado")
+at.preparar({"url": "https://github.com/nova.zip", "versao": "99.0.0", "assinatura": "https://github.com/nova.assinatura", "sha256": sha(REDE["https://github.com/nova.zip"]), "bytes": len(REDE["https://github.com/nova.zip"])}, RAIZ)
+(L / "nova/motor").mkdir(exist_ok=True)
+(L / "nova/motor/VERSAO.txt").write_text("m3")
+(L / "nova/app/Estante3.pyw").write_text("# outra")
+check(troca_ja(quebra=True) and le("app/Estante3.pyw") == "# nova" and le("motor/VERSAO.txt") == "m2" and le("python/pythonw.exe") == "py novo", "uma pasta presa por outro programa: volta tudo, nada fica pela metade")
+check("Não deu para atualizar" in (L / "atualizacao.log").read_text("utf-8-sig"), "e o motivo fica anotado")
+
+print("O motor que falta")
+shutil.rmtree(L / "motor")
+(L / "app/motor.json").write_text(info("m2", M2))
+os.environ["ESTANTE3_MOTOR"] = str(L / "motor")
+est.fontes.achar_motor()
+check(est.fontes.caixa is None and ve()["motor"] == len(M2), "sem o motor, a tela oferece baixar, com o tamanho")
+REDE["https://github.com/motor.zip"] = M1
+manda("/motor"); parou()
+check(at.erro and not (L / "motor").exists(), "o arquivo errado é recusado")
+REDE["https://github.com/motor.zip"] = M2
+manda("/motor"); parou()
+check(not at.erro and le("motor/VERSAO.txt") == "m2" and est.fontes.caixa is not None, "o certo entra no lugar e vale na hora, sem reabrir")
+shutil.rmtree(L / "motor")
+n = len(pedidos)
+check(tenta(versao(info("m1", M1))) is None and "https://github.com/motor.zip" not in pedidos[n:], "quem não tem o motor atualiza sem ele")
+
+print("Desinstalar")
+t = (PROGRAMA / "empacotar/desinstalar.ps1").read_text("utf-8-sig")
+fun = t[t.index("function EhInstalacao"):t.index("if (-not (EhInstalacao")]
+(L / "app/desinstalar.ps1").write_text(fun + "\nif (EhInstalacao $args[0] $PSCommandPath) { ApagarPrograma $args[0]; 'apagou' } else { 'não é' }", "utf-8-sig")
+(L / "python/pythonw.exe").write_text("x")
+(L / "da pessoa.txt").write_text("x")
+sozinho = RAIZ / "solto"
+sozinho.mkdir()
+shutil.copy2(L / "app/desinstalar.ps1", sozinho)
+ps = lambda s, b: subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(s), str(b)], capture_output=True, text=True, errors="replace", cwd=RAIZ).stdout
+check("apagou" not in ps(sozinho / "desinstalar.ps1", RAIZ) and L.exists(), "fora de uma instalação, não apaga nada")
+check("apagou" in ps(L / "app/desinstalar.ps1", L) and [p.name for p in L.iterdir()] == ["da pessoa.txt"], "na instalação, tira só o que a Estante pôs")
+
+print("O dia da troca: a Estante 2 recebendo a 3")
+e2 = PROGRAMA.parent / "Estante" / "atualizar.py"
+z3 = PROGRAMA / "dist"
+if e2.exists() and list(z3.glob("Estante-3*.zip")):
+    sys.path.insert(0, str(e2.parent))
+    sp = importlib.util.spec_from_file_location("atualizar2", e2)
+    a2 = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(a2)
+    z = next(z3.glob("Estante-3*.zip"))
+    a2.INSTALACAO, a2.CTX = RAIZ / "e2", {"DATA": RAIZ / "e2dados"}
+    a2._baixar = lambda url, destino, p=None: shutil.copy2(z, destino)
+    p = a2.preparar({"versao": "3.0.0", "url": "x", "sha256": sha(z.read_bytes()), "tamanho": z.stat().st_size})
+    check((p / "app/Estante.pyw").read_bytes() == (p / "app/Estante3.pyw").read_bytes(), "a atualização da Estante 2 aceita o arquivo da 3 e acha o que abrir")
+est._fechar()
+fim()

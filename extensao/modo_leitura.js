@@ -5,14 +5,6 @@
   window.__estanteModo = true;
 
   let opc = {modoLeitura: true, autoProximo: true};
-  // aberto de dentro da janela da Estante? (vale para os próximos capítulos nesta mesma aba)
-  const ESTANTE = 'http://127.0.0.1:8765/';
-  try { if (document.referrer.startsWith(ESTANTE)) sessionStorage.setItem('estanteEmbutido', '1'); } catch (e) {}
-  const embutido = (() => { try { return sessionStorage.getItem('estanteEmbutido') === '1'; } catch (e) { return false; } })();
-  if (embutido) {  // mantém a Estante aberta enquanto você lê aqui
-    const ping = () => { try { chrome.runtime.sendMessage({tipo: 'ping'}); } catch (e) {} };
-    ping(); setInterval(ping, 15000);
-  }
   let url = '', host = null, raiz = null, limpo = false, contT = null, contN = 0, alvo = null, ultimaRolagem = 0;
 
   const ESTILO = `
@@ -101,7 +93,7 @@
     host.id = 'estante-raiz';
     raiz = host.attachShadow({mode: 'open'});
     raiz.innerHTML = `<style>${ESTILO}</style>
-      <div class="barra" id="b"><button id="voltar" title="Voltar para a Estante">← Estante</button><div class="logo"><svg viewBox="0 0 24 24" width="15" height="15" fill="#16120a"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><rect x="15" y="5" width="4" height="15" rx="1" transform="rotate(12 17 12)"/></svg></div>
+      <div class="barra" id="b"><div class="logo"><svg viewBox="0 0 24 24" width="15" height="15" fill="#16120a"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><rect x="15" y="5" width="4" height="15" rx="1" transform="rotate(12 17 12)"/></svg></div>
         <span class="tit" id="tit"></span><span class="cap" id="cap"></span><span class="esp"></span>
         <button id="ant" title="Capítulo anterior (←)">‹ Anterior</button><button id="prox" class="pri" title="Próximo capítulo (→)">Próximo ›</button>
         <button id="lim" title="Mostrar a página como o site fez"></button><button id="fechar" title="Fechar a janela">✕</button></div>
@@ -112,9 +104,6 @@
     $('prox').onclick = () => ir(1);
     $('lim').onclick = () => { opc.modoLeitura = !opc.modoLeitura; chrome.storage.local.set({modoLeitura: opc.modoLeitura}); aplicarLimpeza(); };
     $('fechar').onclick = () => window.close();
-    $('voltar').onclick = () => { try { sessionStorage.removeItem('estanteEmbutido'); } catch (e) {} location.href = ESTANTE; };
-    $('voltar').style.display = embutido ? '' : 'none';
-    $('fechar').style.display = embutido ? 'none' : '';
     $('ir').onclick = () => ir(1);
     $('ficar').onclick = () => cancelarContagem(true);
   }
@@ -165,18 +154,12 @@
 
   function atualizar() {
     const i = infoAtual();
-    if (!i) {  // página que não é de capítulo: dentro da Estante, a barra fica só com o "voltar"
-      if (embutido) {
-        if (!host) montar();
-        host.style.display = '';
-        for (const id of ['ant', 'prox', 'lim', 'cap']) raiz.getElementById(id).style.display = 'none';
-        raiz.getElementById('tit').textContent = document.title || '';
-      } else if (host) host.style.display = 'none';
+    if (!i) {  // página que não é de capítulo
+      if (host) host.style.display = 'none';
       return;
     }
     if (!host) montar();
     host.style.display = '';
-    for (const id of ['ant', 'prox', 'lim', 'cap']) raiz.getElementById(id).style.display = '';
     restaurar();
     if (location.href !== url) {  // capítulo novo (inclusive nos sites que trocam sem recarregar)
       url = location.href; ficar = false; cancelarContagem(); mostrarBarra();

@@ -1,0 +1,34 @@
+/* A biblioteca da Leitura, as contas e as indicações */
+.b-cantos{display:flex;flex-wrap:wrap;gap:0 var(--e5);margin-bottom:var(--e3)}.b-cantos .lk{font-weight:550}
+.cab-pag:has(+.b-cantos){margin-bottom:var(--e2)}.filtros:has(+.b-filtros){margin-bottom:0}
+.b-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:var(--e2) var(--e4);padding:var(--e2) 0;margin-bottom:var(--e5)}.b-filtros .sel{max-width:230px}
+#b-q{flex:0 1 260px;min-height:40px;padding:0 var(--e3);background:var(--papel);border:1px solid var(--fio-forte);border-radius:var(--canto)}
+.b-grade>.item,.b-lista>li{content-visibility:auto}.b-grade>.item{contain-intrinsic-size:auto 136px auto 270px;padding-top:4px;margin-top:-4px}.b-lista>li{contain-intrinsic-size:auto 700px auto 76px}
+.b-lista li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:var(--e4);align-items:center;padding:var(--e2) 0;border-bottom:1px solid var(--fio)}.b-lista li:has(>input){grid-template-columns:24px 44px minmax(0,1fr) auto}
+.b-lista a:not(.lk){font-weight:620;text-decoration:none}.b-lista a:hover{text-decoration:underline;text-underline-offset:3px}.b-lista .nota{display:block}.b-lado{text-align:right}.b-capa b{visibility:hidden}
+.b-lista input,.b-tab input,.b-esc input{width:18px;height:18px;accent-color:var(--tinta)}.b-tab .duas:has(input){align-items:center}
+.b-esc{position:relative;cursor:pointer}.b-esc input{position:absolute;z-index:1;top:12px;right:8px;width:24px;height:24px}.b-esc:has(:checked) .capa{outline:4px solid var(--tinta);outline-offset:-4px}.b-esc:has(:checked) .n{text-decoration:underline;text-underline-offset:3px}
+.b-barra{margin-bottom:var(--e4);border-bottom:1px solid var(--fio)}.b-dia{margin-top:var(--e6);max-width:760px}
+.b-nova{padding:var(--e5);display:grid;gap:var(--e3)}.b-nova input{min-height:40px;padding:0 var(--e3);background:var(--papel);border:1px solid var(--fio-forte);border-radius:var(--canto)}
+.o-cat{display:block}.o-cat .lk{font-weight:500;font-size:var(--t-nota)}
+/* contas */
+.c-conta{max-width:760px}.c-conta>*+*{margin-top:var(--e3)}.c-linhas li{display:flex;align-items:center;justify-content:space-between;gap:var(--e4);min-height:52px}
+.c-linhas .lk{text-decoration:underline;text-underline-offset:4px}.c-perg .fazer,.c-fora .fazer:not(.c-todas){margin:0}
+.c-entrar{display:grid;gap:var(--e2);max-width:420px}.c-entrar label:not(.f-se){font-weight:600;margin-top:var(--e2)}.c-entrar input:not([type=checkbox]){min-height:44px;padding:0 var(--e3);background:var(--papel);border:1px solid var(--fio-forte);border-radius:var(--canto);width:100%}.c-entrar [type=checkbox]{width:18px;height:18px;accent-color:var(--tinta)}
+.c-passos{list-style:decimal;padding-left:1.4em;display:grid;gap:var(--e2)}.c-passos code{overflow-wrap:anywhere;background:var(--papel-2);padding:2px 6px}.c-conta summary{cursor:pointer;min-height:var(--alvo);display:list-item;font-weight:600}.c-priv p{margin-top:var(--e3)}
+.c-todas{margin:var(--e3) 0}.c-perg li{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:var(--e4);align-items:center;border-bottom:1px solid var(--fio);padding:var(--e2) 0}.c-perg li>a{font-weight:620;text-decoration:none}.c-perg li>a:hover{text-decoration:underline}.c-perg .capa b{visibility:hidden}
+.c-fora li:not(.o-ache li){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--e2) var(--e5);align-items:center;border-bottom:1px solid var(--fio);padding:var(--e2) 0}.c-fora .nota{display:block}.c-ache{grid-column:1/-1;display:grid;gap:var(--e2);max-width:520px}.c-ache input{min-height:40px;padding:0 var(--e3);background:var(--papel);border:1px solid var(--fio-forte);border-radius:var(--canto)}
+/* o que ler agora, e os números */
+.d-uma{display:grid;grid-template-columns:clamp(96px,14vw,150px) minmax(0,1fr);gap:var(--e5);margin-top:var(--e5);max-width:760px;align-items:start}.d-uma>a{text-decoration:none}.d-uma .fazer{margin-top:var(--e4)}.d-uma p{margin-top:var(--e2)}
+.d-duas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--e6) var(--e7);margin-top:var(--e5)}.d-li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:var(--e3);align-items:center}.d-li>span:first-child:not(.mini){grid-column:1/3}.d-li .capa b{visibility:hidden}.d-li a{font-weight:600;text-decoration:none}.d-li a:hover{text-decoration:underline}
+.d-qual{margin-left:auto}.d-par{margin:0 var(--margem) var(--e7)}.d-par h2{margin-bottom:var(--e4)}
+.d-fatos{display:flex;flex-wrap:wrap;gap:var(--e4) var(--e7);margin-top:var(--e4)}.d-fatos dt{color:var(--tinta-2);font-size:var(--t-nota)}.d-fatos dd{font-size:var(--t-tit);font-weight:700}
+.d-sem{margin:0;min-width:0}.d-barras{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);height:200px;margin-top:var(--e5)}.d-b{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 28px;align-items:end;justify-items:center;position:relative}.d-b i{display:block;width:min(24px,70%);background:var(--tinta);border-radius:4px 4px 0 0;position:relative}
+.d-b:hover i{background:var(--tinta-2)}.d-b b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:var(--t-nota);font-style:normal;padding-bottom:4px}.d-b small{align-self:start;border-top:1px solid var(--fio-forte);width:100%;height:100%;padding-top:5px;font-size:var(--t-nota);color:var(--tinta-2);white-space:nowrap}
+.d-b:last-child small{display:flex;justify-content:flex-end}
+.d-sem summary{cursor:pointer;min-height:var(--alvo);display:list-item}
+@media(max-width:800px){.d-duas{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){#b-q{flex-basis:100%}.b-lista .b-lado{grid-column:2/-1;text-align:left}.b-lista li:has(>input) .b-lado{grid-column:3/-1}.c-perg li{grid-template-columns:36px minmax(0,1fr)}.c-perg li>.fazer{grid-column:2}.c-fora li:not(.o-ache li){grid-template-columns:minmax(0,1fr)}.c-linhas li{flex-wrap:wrap}.b-filtros .sel{max-width:44vw}}
+.f-pref{display:block;margin:var(--e3) 0}.l-visto{margin-top:var(--e5)}.v-nova{margin:var(--e3) 0 var(--e5)}.f-java{margin-top:var(--e3)}
+/* corrigir os dados de uma obra */
+.o-corrige{display:grid;gap:var(--e3);margin-top:var(--e4)}.o-corrige label{display:grid;gap:4px;font-weight:600;font-size:var(--t-nota)}.o-corrige :is(input,textarea){font:inherit;font-weight:400;min-height:44px;padding:var(--e2) var(--e3);background:var(--papel);color:var(--tinta);border:1px solid var(--fio-forte);border-radius:var(--canto);width:100%}.o-corrige textarea{resize:vertical}.o-corrige .fazer{margin:0}
